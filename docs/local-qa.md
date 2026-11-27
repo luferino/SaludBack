@@ -18,4 +18,4 @@ If startup or a check fails, the command exits nonzero. If it cannot verify the 
 
 ## Running the API against a local QA environment file
 
-`npm run qa` starts the SaludBack API with `tsx --env-file=.env.qa src/index.ts`. It is unrelated to `scripts/local-qa.mjs`: it reads a local, untracked `.env.qa` that you prepare yourself and points the API at whatever database that file names. Never commit `.env.qa`, and never point it at a database holding real data.
+`npm run qa` starts the SaludBack API with `tsx --env-file=.env.qa src/index.ts --qa-loopback`; this QA-only argument binds the API to IPv4 loopback (`127.0.0.1`). The ordinary `npm run dev` startup remains unchanged and does not opt into this bind. This command is unrelated to `scripts/local-qa.mjs`: it reads a local, untracked `.env.qa` that you prepare yourself and points the API at whatever database that file names. Never commit `.env.qa`, and never point it at a database holding real data.

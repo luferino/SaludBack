@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import express from 'express';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -75,6 +76,75 @@ test('create locks and checks the exact current author context and assignment, r
   const insert = fake.calls.at(-1).sql;
   assert.match(insert, /INSERT INTO endodontics_drafts AS e/);
   assert.match(insert, /RETURNING e\.id::text/);
+});
+
+test('keyed replay serializes actor/key and rechecks submitted access before reading the saved result', async () => {
+  const input = { patientId: ids.patient, subjectId: ids.subject, groupId: ids.group, content: {} };
+  const payloadHash = createHash('sha256').update(JSON.stringify({ content: {}, groupId: ids.group, patientId: ids.patient, subjectId: ids.subject })).digest('hex');
+  const fake = transactionDouble([
+    [], [{ id: 'student-profile' }], [{ id: ids.period }], [{ id: ids.patient }],
+    [{ student_habilitation_id: ids.period }], [{ payload_hash: payloadHash, draft_id: draft.id, active: true }], [draft],
+  ]);
+  const result = await new PgEndodonticsDraftRepository(fake.uow, {}).create(input, { id: ids.user, role: 'estudiante' }, '10000000-0000-4000-8000-000000000099');
+  assert.deepEqual(result, { draft, replayed: true });
+  assert.match(fake.calls[0].sql, /pg_advisory_xact_lock\(hashtext\(\$1\), hashtext\(\$2\)\)/);
+  assert.deepEqual(fake.calls[0].params, [ids.user, '10000000-0000-4000-8000-000000000099']);
+  assert.ok(fake.calls.findIndex(call => call.sql.includes('FROM patient_assignments')) < fake.calls.findIndex(call => call.sql.includes('FROM endodontics_draft_create_keys')));
+  assert.equal(fake.calls.some(call => /INSERT INTO (clinical_records|endodontics_drafts)/.test(call.sql)), false);
+});
+
+test('keyed conflict is disclosed only after current authorization; expired mappings are replaced with the new draft', async () => {
+  const input = { patientId: ids.patient, subjectId: ids.subject, groupId: ids.group, content: {} };
+  const conflict = transactionDouble([
+    [], [{ id: 'student-profile' }], [{ id: ids.period }], [{ id: ids.patient }],
+    [{ student_habilitation_id: ids.period }], [{ payload_hash: 'different', draft_id: draft.id, active: true }],
+  ]);
+  await assert.rejects(new PgEndodonticsDraftRepository(conflict.uow, {}).create(input, { id: ids.user, role: 'estudiante' }, '10000000-0000-4000-8000-000000000099'), /different request/);
+  assert.ok(conflict.calls.findIndex(call => call.sql.includes('FROM patient_assignments')) < conflict.calls.findIndex(call => call.sql.includes('FROM endodontics_draft_create_keys')));
+  assert.equal(conflict.calls.some(call => /INSERT INTO (clinical_records|endodontics_drafts)/.test(call.sql)), false);
+
+  const expired = transactionDouble([
+    [], [{ id: 'student-profile' }], [{ id: ids.period }], [{ id: ids.patient }],
+    [{ student_habilitation_id: ids.period }], [{ payload_hash: 'old', draft_id: '21', active: false }],
+    [], [{ id: ids.record }], [draft], [],
+  ]);
+  const result = await new PgEndodonticsDraftRepository(expired.uow, {}).create(input, { id: ids.user, role: 'estudiante' }, '10000000-0000-4000-8000-000000000099');
+  assert.deepEqual(result, { draft, replayed: false });
+  const expiredRead = expired.calls.find(call => call.sql.includes('FROM endodontics_draft_create_keys'));
+  assert.match(expiredRead.sql, /expires_at > clock_timestamp\(\)/);
+  const mappingWrite = expired.calls.at(-1);
+  assert.match(mappingWrite.sql, /ON CONFLICT\(actor_id,idempotency_key\) DO UPDATE/);
+  assert.match(mappingWrite.sql, /clock_timestamp\(\) \+ interval '24 hours'/);
+  assert.equal(expired.calls.find(call => call.sql.includes('INSERT INTO endodontics_drafts')).params[6], JSON.stringify(input.content));
+});
+
+test('a case change in UUID-shaped clinical text is a conflicting keyed request', async () => {
+  const note = 'abcdefab-cdef-4abc-8def-abcdefabcdef';
+  const input = { patientId: ids.patient, subjectId: ids.subject, groupId: ids.group, content: { radiography: { notes: note } } };
+  const actor = { id: ids.user, role: 'estudiante' };
+  const key = '10000000-0000-4000-8000-000000000099';
+  const access = [[], [{ id: 'student-profile' }], [{ id: ids.period }], [{ id: ids.patient }], [{ student_habilitation_id: ids.period }]];
+  const initial = transactionDouble([...access, [], [{ id: ids.record }], [draft], []]);
+  const result = await new PgEndodonticsDraftRepository(initial.uow, {}).create(input, actor, key);
+  assert.equal(result.replayed, false);
+  const payload_hash = initial.calls.at(-1).params[2];
+  const replay = transactionDouble([...access, [{ payload_hash, draft_id: draft.id, active: true }], [draft]]);
+  await assert.rejects(new PgEndodonticsDraftRepository(replay.uow, {}).create(
+    { ...input, content: { radiography: { notes: note.toUpperCase() } } }, actor, key),
+  { message: 'Idempotency-Key was already used with a different request' });
+  assert.equal(replay.calls.some(call => /INSERT|UPDATE SET/.test(call.sql)), false);
+});
+
+test('unkeyed create remains on the existing no-advisory-lock transaction path', async () => {
+  const fake = transactionDouble([
+    [{ id: 'student-profile' }], [{ id: ids.period }], [{ id: ids.patient }],
+    [{ student_habilitation_id: ids.period }], [{ id: ids.record }], [draft],
+  ]);
+  const result = await new PgEndodonticsDraftRepository(fake.uow, {}).create(
+    { patientId: ids.patient, subjectId: ids.subject, groupId: ids.group, content: {} }, { id: ids.user, role: 'estudiante' });
+  assert.equal(result.id, draft.id);
+  assert.equal(fake.calls.some(call => call.sql.includes('pg_advisory_xact_lock')), false);
+  assert.equal(fake.calls.some(call => call.sql.includes('endodontics_draft_create_keys')), false);
 });
 
 test('creation rejects a missing shared patient before history creation', async () => {

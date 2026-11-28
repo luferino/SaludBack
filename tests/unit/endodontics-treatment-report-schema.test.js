@@ -8,10 +8,23 @@ const schema = () => read(migrations.find(name => name.startsWith('069_')));
 const seed = () => read(migrations.find(name => name.startsWith('070_')));
 
 test('S2/S3 ledger: treatment report schema is numbered 069 and its permission seed 070 directly after the draft migrations', () => {
-  assert.equal(migrations.at(-3), '068_seed_endodontics_draft_permissions.sql');
-  assert.equal(migrations.at(-2), '069_create_endodontics_treatment_reports.sql');
-  assert.equal(migrations.at(-1), '070_seed_endodontics_treatment_report_permissions.sql');
-  assert.equal(migrations.length, 70);
+  assert.equal(migrations.at(-4), '068_seed_endodontics_draft_permissions.sql');
+  assert.equal(migrations.at(-3), '069_create_endodontics_treatment_reports.sql');
+  assert.equal(migrations.at(-2), '070_seed_endodontics_treatment_report_permissions.sql');
+  assert.equal(migrations.at(-1), '071_create_endodontics_draft_create_keys.sql');
+  assert.equal(migrations.length, 71);
+});
+
+test('S2/S3 idempotency keys are actor-scoped, payload-only metadata, expiring and cascade with their draft', () => {
+  const sql = read('071_create_endodontics_draft_create_keys.sql');
+  assert.match(sql, /CREATE TABLE endodontics_draft_create_keys/);
+  assert.match(sql, /actor_id uuid NOT NULL/);
+  assert.match(sql, /idempotency_key uuid NOT NULL/);
+  assert.match(sql, /payload_hash char\(64\) NOT NULL/);
+  assert.match(sql, /draft_id bigint NOT NULL REFERENCES endodontics_drafts\(id\) ON DELETE CASCADE/);
+  assert.match(sql, /expires_at timestamptz NOT NULL/);
+  assert.match(sql, /PRIMARY KEY \(actor_id, idempotency_key\)/);
+  assert.doesNotMatch(sql, /content|patient_id|subject_id|group_id/);
 });
 
 test('S2: exactly one report per draft through a UNIQUE, restrictive link to the diagnostic draft', () => {
@@ -81,15 +94,17 @@ test('S2/S3 access reuse: writes and reads go through the existing draft permiss
   assert.match(read('068_seed_endodontics_draft_permissions.sql'), /endodontics-drafts:write/);
 });
 
-test('F3 inventory: integration cleanup, required-table and empty-baseline lists name endodontics_treatment_reports', () => {
+test('F3 inventory: integration cleanup, required-table and empty-baseline lists name endodontics treatment tables', () => {
   for (const file of ['tests/integration/groups.test.js', 'tests/integration/subject-groups.test.js']) {
     const source = readFileSync(file, 'utf8');
-    assert.match(source, /const CLEANUP_TABLES = \[[\s\S]*?'endodontics_treatment_reports'[\s\S]*?\];/, `${file} CLEANUP_TABLES`);
+    assert.match(source, /const CLEANUP_TABLES = \[[\s\S]*?'endodontics_treatment_reports'[\s\S]*?'endodontics_draft_create_keys'[\s\S]*?\];/, `${file} CLEANUP_TABLES`);
     // Reports are cleaned by TRUNCATE (a closed report cannot be DELETEd), so they belong to the truncate-only group.
     assert.match(source, /const HISTORY_ORAL_SURGERY_TABLES = \[[^\]]*'endodontics_treatment_reports'/, `${file} truncate-only group`);
   }
   assert.match(readFileSync('tests/integration/student-habilitations.test.js', 'utf8'),
-    /const REQUIRED_TABLES = \[[\s\S]*?'endodontics_treatment_reports'[\s\S]*?\];/);
+    /const REQUIRED_TABLES = \[[\s\S]*?'endodontics_treatment_reports'[\s\S]*?'endodontics_draft_create_keys'[\s\S]*?\];/);
+  assert.match(readFileSync('tests/helpers/disposable-integration-target.js', 'utf8'), /REQUIRED_EMPTY_BASELINE_TABLES = \[[\s\S]*?'endodontics_draft_create_keys'[\s\S]*?\];/);
+  assert.match(readFileSync('tests/integration/helpers/clean-db.js', 'utf8'), /DELETE FROM endodontics_draft_create_keys/);
   const drafts = readFileSync('tests/integration/kinesiology-evaluation-drafts.test.js', 'utf8');
   assert.match(drafts, /\(SELECT count\(\*\)::int FROM endodontics_treatment_reports\) endodontics_treatment_reports/);
   assert.match(drafts, /endodontics_treatment_reports:0/);

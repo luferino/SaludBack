@@ -28,6 +28,7 @@ test('cleanDb truncates clinical history first, before drafts, and replays close
   assert.ok(endodonticsLinks > 0 && endodonticsLinks < calls.indexOf('DELETE FROM subjects'));
   assert.match(calls.find(sql => sql.includes('endodontics-subjects:write')), /\('admin', 'endodontics-subjects:write'\)/);
   assert.ok(calls.find(sql => sql.includes('endodontics-subjects:read')));
+  assert.ok(calls.indexOf('DELETE FROM endodontics_draft_create_keys') < calls.indexOf('DELETE FROM endodontics_drafts'));
   assert.ok(calls.indexOf('DELETE FROM endodontics_drafts') < calls.indexOf('DELETE FROM patient_assignments'));
   assert.match(calls.find(sql => sql.includes('endodontics-drafts:write')), /\('estudiante', 'endodontics-drafts:write'\)/);
   const hygieneDrafts = calls.indexOf('DELETE FROM hygiene_preventive_drafts');
@@ -49,5 +50,5 @@ test('cleanDb truncates clinical history first, before drafts, and replays close
   assert.match(manageSeed, /\('reception', 'reception:availability:manage'\)/);
   assert.match(readSeed, /\('reception:availability:read', true\)/);
   assert.match(readSeed, /WHERE permission = 'reception:availability:manage'/);
-  assert.equal(calls.length, 59);
+  assert.equal(calls.length, 60);
 });

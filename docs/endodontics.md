@@ -18,7 +18,7 @@ All endpoints are authenticated. The server reloads the caller's permissions for
 
 | Method | Path | Behavior |
 | --- | --- | --- |
-| `POST` | `/endodontics-drafts` | Create an incomplete draft; requires `endodontics-drafts:write` and student role. |
+| `POST` | `/endodontics-drafts` | Create an incomplete draft; requires `endodontics-drafts:write` and student role. An optional `Idempotency-Key` header makes an identical create request replayable for 24 hours. |
 | `GET` | `/endodontics-drafts` | List drafts visible under the caller's current access; requires `endodontics-drafts:read`. |
 | `GET` | `/endodontics-drafts/:id` | Read a visible draft; requires `endodontics-drafts:read`. |
 | `PATCH` | `/endodontics-drafts/:id` | Replace the full content of the author's draft if `expected_version` still matches; requires `endodontics-drafts:write` and student role. |
@@ -39,6 +39,8 @@ Create body:
 ```
 
 `content` may be empty or contain any subset of the fields below. It is not required to be clinically complete. The database reuses the shared `clinical_records` row for the referenced patient; draft content does not duplicate patient demographics.
+
+Create idempotency is optional. `Idempotency-Key` must be one UUID v4 (case-insensitive); malformed or repeated headers return `400` with `Idempotency-Key must be a UUID v4`. The first keyed insertion returns `201`. The same student actor, key and validated request payload within 24 hours returns `200` with the same draft response shape and ID. Reusing an unexpired key with a different validated payload returns `409`. Authorization against the submitted patient/subject/group is rechecked before either replay or conflict is disclosed. Concurrent requests with the same actor/key serialize: after the first commits, the waiting request replays or conflicts according to its payload. If the first rolls back, the waiting request can create the draft instead. After 24 hours, the key is treated as unused; the retry creates a new draft and replaces that key's mapping atomically with the insert. No-key requests retain the existing `201` create behavior. Keys are scoped to actor and operation, and are not deduplicated by patient, context or payload alone; expired rows may remain physically stored until key reuse or draft deletion.
 
 PATCH body is a complete replacement, not a merge:
 
@@ -114,7 +116,7 @@ Errors use `{ "error": { "code": "...", "message": "..." } }`.
 - `401 UNAUTHORIZED`: authentication is missing/invalid or a verified UUID actor is unavailable.
 - `403 FORBIDDEN`: missing permission (for example `Permission 'endodontics-drafts:read' required`) or a role cannot perform the operation (`student author role required`).
 - `404 NOT_FOUND`: draft is missing or outside the reader's live context (`endodontics draft was not found`); an unavailable patient returns `patient was not found`. A visible draft with no report returns `endodontics treatment report was not found`.
-- `409 CONFLICT`: stale version (`draft version changed; reload before saving`); a second report for a draft (`treatment report already exists; reload before saving`); a stale or closed report (`treatment report changed or is closed; reload before saving`); or a draft locked by a closed report (`endodontics draft is locked by a closed treatment report`).
+- `409 CONFLICT`: an unexpired `Idempotency-Key` used with another payload (`Idempotency-Key was already used with a different request`); stale version (`draft version changed; reload before saving`); a second report for a draft (`treatment report already exists; reload before saving`); a stale or closed report (`treatment report changed or is closed; reload before saving`); or a draft locked by a closed report (`endodontics draft is locked by a closed treatment report`).
 - Unexpected failures return a generic `500 INTERNAL_SERVER_ERROR`.
 
 ## Deferred / out of scope

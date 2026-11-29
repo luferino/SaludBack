@@ -34,12 +34,20 @@ function serializeReport(row: TreatmentReportRow) {
 export function createEndodonticsDraftRouter({ repository }: { repository: DraftRepositoryPort & TreatmentReportRepositoryPort }): Router {
   const router = Router();
   router.post('/', async (req, res) => {
-    const who = await actor(req, true); const body = object(req.body, 'body');
+    const who = await actor(req, true);
+    const headerValues = req.rawHeaders.filter((value, index) => index % 2 === 0 && value.toLowerCase() === 'idempotency-key');
+    if (headerValues.length > 1) throw new BadRequestError('Idempotency-Key must be a UUID v4');
+    const idempotencyKey = req.get('Idempotency-Key');
+    if (idempotencyKey !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
+      throw new BadRequestError('Idempotency-Key must be a UUID v4');
+    }
+    const body = object(req.body, 'body');
     keys(body, ['patient_id','subject_id','academic_group_id','content']);
     for (const key of ['patient_id','subject_id','academic_group_id']) if (!isCanonicalUuid(body[key])) throw new BadRequestError(`${key} must be a UUID`);
-    const result = await repository.create({ patientId: body.patient_id as string, subjectId: body.subject_id as string,
-      groupId: body.academic_group_id as string, content: validateContent(body.content ?? {}) }, who);
-    res.status(201).json(serialize(result));
+    const created = await repository.create({ patientId: body.patient_id as string, subjectId: body.subject_id as string,
+      groupId: body.academic_group_id as string, content: validateContent(body.content ?? {}) }, who, idempotencyKey);
+    const replay = 'draft' in created;
+    res.status(replay ? (created.replayed ? 200 : 201) : 201).json(serialize(replay ? created.draft : created));
   });
   router.get('/', async (req, res) => {
     const who = await actor(req, false); const rows = await repository.list({ limit: 50, offset: 0 }, who);

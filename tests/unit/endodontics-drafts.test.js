@@ -77,9 +77,61 @@ test('S3: role and context access is enforced before fake repository changes', a
   assert.equal(storage.length, 0);
 });
 
-test('S2/S3: migration ledger, shared patient linkage and permissions are structurally present', () => {
+test('S2: write authorization runs before keyed replay or conflict can reach the repository', async () => {
+  let calls = 0;
+  const repo = repository([]);
+  repo.create = async () => { calls++; throw new Error('repository must not be reached'); };
+  await serve(repo, async base => {
+    const key = '10000000-0000-4000-8000-000000000099';
+    for (const role of ['teacher', 'estudiante']) {
+      const permissions = role === 'teacher' ? 'endodontics-drafts:read' : '';
+      const response = await post(base, { ...input, content: {} }, { ...headers(role, permissions), 'Idempotency-Key': key });
+      assert.equal(response.status, 403);
+    }
+  });
+  assert.equal(calls, 0);
+});
+
+test('S1-S3: keyed create validates UUID v4, replays with 200, conflicts on payload, and preserves unkeyed 201', async () => {
+  const storage = new Map(); const calls = [];
+  const repo = repository([]);
+  repo.create = async (value, who, key) => {
+    calls.push(key);
+    if (!key) return repositoryCreate(value, who);
+    const prior = storage.get(`${who.id}:${key}`);
+    if (prior) {
+      if (JSON.stringify(prior.input) !== JSON.stringify(value)) throw Object.assign(new Error('Idempotency-Key was already used with a different request'), { status: 409 });
+      return { draft: prior.draft, replayed: true };
+    }
+    const draft = await repositoryCreate(value, who);
+    storage.set(`${who.id}:${key}`, { input: value, draft });
+    return { draft, replayed: false };
+  };
+  async function repositoryCreate(value, who) {
+    const item = { ...value, id: String(calls.length), author_id: who.id, status: 'draft', version: '1', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' };
+    return item;
+  }
+  await serve(repo, async base => {
+    const key = '10000000-0000-4000-8000-000000000099';
+    const first = await post(base, { ...input, content: { pain: { intensity: 1 } } }, { ...headers(), 'Idempotency-Key': key });
+    assert.equal(first.status, 201);
+    const firstBody = await first.json();
+    const replay = await post(base, { ...input, content: { pain: { intensity: 1 } } }, { ...headers(), 'Idempotency-Key': key });
+    assert.equal(replay.status, 200); assert.deepEqual(await replay.json(), firstBody);
+    const different = await post(base, { ...input, content: { pain: { intensity: 2 } } }, { ...headers(), 'Idempotency-Key': key });
+    assert.equal(different.status, 409);
+    assert.equal((await post(base, { ...input, content: {} }, { ...headers(), 'Idempotency-Key': 'not-a-uuid' })).status, 400);
+    const duplicateHeaders = new Headers(headers()); duplicateHeaders.append('Idempotency-Key', key); duplicateHeaders.append('Idempotency-Key', key);
+    assert.equal((await fetch(base, { method: 'POST', headers: duplicateHeaders, body: JSON.stringify({ ...input, content: {} }) })).status, 400);
+    assert.equal((await post(base, { ...input, content: {} })).status, 201);
+  });
+  assert.deepEqual(calls, ['10000000-0000-4000-8000-000000000099', '10000000-0000-4000-8000-000000000099', '10000000-0000-4000-8000-000000000099', undefined]);
+});
+
+test('S2/S3: current migration ledger includes the create-key table and preserves shared patient linkage and permissions', () => {
   const files = readdirSync(new URL('../../src/db/migrations/', import.meta.url)).sort();
   assert.ok(files.some(x => x.startsWith('067_'))); assert.ok(files.some(x => x.startsWith('068_')));
+  assert.ok(files.includes('071_create_endodontics_draft_create_keys.sql'));
   const sql = files.filter(x => x.startsWith('067_') || x.startsWith('068_'))
     .map(x => readFileSync(new URL(`../../src/db/migrations/${x}`, import.meta.url), 'utf8')).join('\n');
   assert.match(sql, /endodontics_drafts/); assert.match(sql, /clinical_record_id/);

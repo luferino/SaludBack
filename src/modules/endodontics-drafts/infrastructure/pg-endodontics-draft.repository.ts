@@ -1,7 +1,8 @@
 import type { Pool } from 'pg';
+import { createHash } from 'node:crypto';
 import type { Queryable, UnitOfWorkPort } from '../../shared/application/unit-of-work.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../shared/domain/errors.js';
-import type { DraftActor, DraftFilter, DraftInput, DraftRepositoryPort, DraftRow } from '../application/draft.ports.js';
+import type { DraftActor, DraftCreateResult, DraftFilter, DraftInput, DraftRepositoryPort, DraftRow } from '../application/draft.ports.js';
 import type { TreatmentReportRepositoryPort, TreatmentReportRow } from '../application/treatment-report.ports.js';
 import type { TreatmentContent } from '../domain/treatment-content.js';
 const COLUMNS = `e.id::text, e.clinical_record_id::text, e.patient_id, e.author_id, e.origin_student_habilitation_id, e.origin_subject_id, e.origin_group_id, e.content, e.status, e.version::text, e.created_at, e.updated_at`;
@@ -12,6 +13,16 @@ const REPORT_EXISTS = 'treatment report already exists; reload before saving';
 const REPORT_CHANGED = 'treatment report changed or is closed; reload before saving';
 const DRAFT_LOCKED = 'endodontics draft is locked by a closed treatment report';
 const DRAFT_CHANGED = 'draft version changed; reload before saving';
+const IDEMPOTENCY_CONFLICT = 'Idempotency-Key was already used with a different request';
+function canonical(value: unknown): unknown {
+ if (Array.isArray(value)) return value.map(canonical);
+ if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([key,item])=>[key,canonical(item)]));
+ return value;
+}
+function fingerprint({ patientId, subjectId, groupId, content }: DraftInput): string {
+ const request = canonical({ patientId: patientId.toLowerCase(), subjectId: subjectId.toLowerCase(), groupId: groupId.toLowerCase(), content });
+ return createHash('sha256').update(JSON.stringify(request)).digest('hex');
+}
 const ACCESS = `($3 = 'admin' OR ($3 = 'estudiante' AND e.author_id = $2 AND EXISTS (
  SELECT 1 FROM students s JOIN student_academic_habilitations h ON h.student_id=s.id
  JOIN patient_assignments a ON a.student_habilitation_id=h.id AND a.subject_id=h.subject_id
@@ -35,13 +46,37 @@ export class PgEndodonticsDraftRepository implements DraftRepositoryPort, Treatm
   const matched = assignments.rows.find(x=>periods.rows.some(p=>p.id===x.student_habilitation_id));
   if (!matched) throw new NotFoundError('patient was not found'); return matched.student_habilitation_id;
  }
- async create(input: DraftInput, actor: DraftActor): Promise<DraftRow> {
+ async create(input: DraftInput, actor: DraftActor, idempotencyKey?: string): Promise<DraftRow | DraftCreateResult> {
   this.student(actor); return this.uow.withTransaction(async db=>{
+   const insertDraft = async (period: string) => {
+    const inserted=await db.query<{id:string}>('INSERT INTO clinical_records(patient_id,created_by) VALUES($1,$2) ON CONFLICT(patient_id) DO NOTHING RETURNING id::text',[input.patientId,actor.id]);
+    const history=inserted.rows[0]??(await db.query<{id:string}>('SELECT id::text FROM clinical_records WHERE patient_id=$1',[input.patientId])).rows[0];
+    return db.query<DraftRow>(`INSERT INTO endodontics_drafts AS e (clinical_record_id,patient_id,author_id,origin_student_habilitation_id,origin_subject_id,origin_group_id,content)
+     VALUES($1,$2,$3,$4,$5,$6,$7::jsonb) RETURNING ${COLUMNS}`,[history.id,input.patientId,actor.id,period,input.subjectId,input.groupId,JSON.stringify(input.content)]);
+   };
+   if (idempotencyKey === undefined) {
+    const period=await this.authorize(db,input,actor);
+    return (await insertDraft(period)).rows[0];
+   }
+   const key = idempotencyKey.toLowerCase();
+   await db.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [actor.id.toLowerCase(), key]);
    const period=await this.authorize(db,input,actor);
-   const inserted=await db.query<{id:string}>('INSERT INTO clinical_records(patient_id,created_by) VALUES($1,$2) ON CONFLICT(patient_id) DO NOTHING RETURNING id::text',[input.patientId,actor.id]);
-   const history=inserted.rows[0]??(await db.query<{id:string}>('SELECT id::text FROM clinical_records WHERE patient_id=$1',[input.patientId])).rows[0];
-   const result=await db.query<DraftRow>(`INSERT INTO endodontics_drafts AS e (clinical_record_id,patient_id,author_id,origin_student_habilitation_id,origin_subject_id,origin_group_id,content)
-    VALUES($1,$2,$3,$4,$5,$6,$7::jsonb) RETURNING ${COLUMNS}`,[history.id,input.patientId,actor.id,period,input.subjectId,input.groupId,JSON.stringify(input.content)]); return result.rows[0];
+   const existing = (await db.query<{ payload_hash: string; draft_id: string; active: boolean }>(
+    `SELECT payload_hash, draft_id::text, expires_at > clock_timestamp() AS active FROM endodontics_draft_create_keys WHERE actor_id=$1 AND idempotency_key=$2::uuid FOR UPDATE`,
+    [actor.id,key])).rows[0];
+   const hash = fingerprint(input);
+   if (existing?.active) {
+    if (existing.payload_hash !== hash) throw new ConflictError(IDEMPOTENCY_CONFLICT);
+    const replay = (await db.query<DraftRow>(`SELECT ${COLUMNS} FROM endodontics_drafts e WHERE e.id=$1`,[existing.draft_id])).rows[0];
+    if (!replay) throw new NotFoundError(NOT_FOUND);
+    return { draft: replay, replayed: true };
+   }
+   const result=await insertDraft(period);
+   await db.query(`INSERT INTO endodontics_draft_create_keys (actor_id,idempotency_key,payload_hash,draft_id,expires_at)
+    VALUES($1,$2::uuid,$3,$4,clock_timestamp() + interval '24 hours')
+    ON CONFLICT(actor_id,idempotency_key) DO UPDATE SET payload_hash=EXCLUDED.payload_hash,draft_id=EXCLUDED.draft_id,expires_at=EXCLUDED.expires_at`,
+    [actor.id,key,hash,result.rows[0].id]);
+   return { draft: result.rows[0], replayed: false };
   });
  }
  async get(id:string,actor:DraftActor):Promise<DraftRow>{const r=await this.pool.query<DraftRow>(`SELECT ${COLUMNS} FROM endodontics_drafts e WHERE e.id=$1 AND ${ACCESS}`,[id,actor.id,actor.role]);if(!r.rows[0])throw new NotFoundError(NOT_FOUND);return r.rows[0];}

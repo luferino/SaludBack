@@ -4,7 +4,12 @@ import { createApp } from './app.js';
 
 const pool = new pg.Pool({ connectionString: config.databaseUrl });
 const app = createApp(pool);
-
-app.listen(config.port, () => {
+const onListening = () => {
   console.log(`Server is running on port ${config.port}`);
-});
+};
+
+if (process.argv.slice(2).includes('--qa-loopback')) {
+  app.listen(config.port, '127.0.0.1', onListening);
+} else {
+  app.listen(config.port, onListening);
+}

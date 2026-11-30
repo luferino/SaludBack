@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import test from 'node:test';
 import express from 'express';
-import { createAssignmentReportRouter } from '../../src/modules/assignment-report/routes.ts';
-import { PgAssignmentReportRepository } from '../../src/modules/assignment-report/repository.ts';
+import { AssignmentReportService, createAssignmentReportRouter, PgAssignmentReportRepository } from '../../src/modules/assignment-report/index.ts';
 
 const row = { career: 'odontology', subject_id: 'subject', academic_group_id: 'group', assignment_count: 2 };
 const dates = '?from=2026-11-01&to=2026-11-01';
@@ -17,12 +16,13 @@ async function serve(run) {
     };
     next();
   });
-  app.use('/reports/assignments', createAssignmentReportRouter(new PgAssignmentReportRepository({
+  const repository = new PgAssignmentReportRepository({
     async query(sql, params) {
       calls.push({ sql, params });
       return { rows: params[0] === '2026-11-01' ? [{ ...row, patient_id: 'not public' }] : [] };
     },
-  })));
+  });
+  app.use('/reports/assignments', createAssignmentReportRouter(new AssignmentReportService(repository)));
   app.use((error, _req, res, _next) => res.status(error.statusCode ?? 500).json({ error: { code: error.code, message: error.message } }));
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');

@@ -253,3 +253,32 @@ test('close returns the effective attendance-derived count', async () => {
   assert.deepEqual(result.content, { diagnosis: 'history', session_count: 2 });
   assert.equal(result.version, '2');
 });
+
+test('attendance approval locks teacher period, draft, then report; verifies visit scope and writes one audited row without changing clinical state', async () => {
+  const approval = { id: '7', draft_id: '22', approved_by: ids.teacher, approved_at: '2026-01-02T00:00:00Z', teacher_habilitation_id: ids.teacherPeriod };
+  const fake = transactionDouble([[draft], [{ id: ids.teacherPeriod }], [{ version: '1' }], [{ status: 'draft' }],
+    [{ id: '7', draft_id: '22' }], [], [approval]]);
+  const result = await new PgEndodonticsDraftRepository(fake.uow, {}).approveTreatmentAttendance('22', '7', { id: ids.teacher, role: 'teacher' });
+  assert.deepEqual(result, approval);
+  const order = fake.calls.map(call => `${tableOf(call.sql)}${/FOR UPDATE/.test(call.sql) ? ':lock' : ''}`);
+  assert.deepEqual(order, ['endodontics_drafts', 'teacher_academic_habilitations:lock', 'endodontics_drafts:lock',
+    'endodontics_treatment_reports:lock', 'endodontics_treatment_attendance', 'endodontics_treatment_attendance_approvals:lock',
+    'endodontics_treatment_attendance_approvals']);
+  assert.match(fake.calls[4].sql, /draft_id=\$1 AND id=\$2/);
+  assert.deepEqual(fake.calls.at(-1).params, ['7', '22', ids.teacher, ids.teacherPeriod]);
+  assert.equal(fake.calls.some(call => /UPDATE\s+endodontics_(?:drafts|treatment_reports|treatment_attendance)/.test(call.sql)), false);
+});
+
+test('attendance approval denies non-teachers before SQL and conflicts on a closed report or duplicate without writes', async () => {
+  const repo = new PgEndodonticsDraftRepository({}, {});
+  const forbidden = transactionDouble([]);
+  await assert.rejects(repo.approveTreatmentAttendance('22', '7', studentActor), ForbiddenError);
+  assert.equal(forbidden.calls.length, 0);
+  const closed = transactionDouble([[draft], [{ id: ids.teacherPeriod }], [{ version: '1' }], [{ status: 'closed' }]]);
+  await assert.rejects(new PgEndodonticsDraftRepository(closed.uow, {}).approveTreatmentAttendance('22', '7', { id: ids.teacher, role: 'teacher' }), ConflictError);
+  assert.equal(closed.calls.some(call => /INSERT INTO/.test(call.sql)), false);
+  const duplicate = transactionDouble([[draft], [{ id: ids.teacherPeriod }], [{ version: '1' }], [{ status: 'draft' }],
+    [{ id: '7', draft_id: '22' }], [{ attendance_id: '7' }]]);
+  await assert.rejects(new PgEndodonticsDraftRepository(duplicate.uow, {}).approveTreatmentAttendance('22', '7', { id: ids.teacher, role: 'teacher' }), ConflictError);
+  assert.equal(duplicate.calls.some(call => /INSERT INTO/.test(call.sql)), false);
+});

@@ -47,6 +47,19 @@ test('attendance S2: one dated visit holds multiple validated tooth/treatment in
   assert.equal(state.writes, 1);
 });
 
+test('attendance rejects impossible calendar dates without changing the report or visits', async () => {
+  const { state, repo } = fakeRepository();
+  const before = JSON.stringify(state);
+  await serve(repo, async call => {
+    for (const session_date of ['2026-13-01', '2026-04-31', '0000-01-01']) {
+      const response = await call('POST', '/treatment-report/attendance', { session_date, interventions: [{ tooth: '16', treatment: 'x' }] });
+      assert.equal(response.status, 400, session_date);
+      assert.deepEqual(await response.json(), { error: { code: 'BAD_REQUEST', message: 'session_date must be a valid YYYY-MM-DD date' } });
+      assert.equal(JSON.stringify(state), before);
+    }
+  });
+});
+
 test('attendance rejects malformed interventions and unauthorized/closed writes without changes', async () => {
   const { state, repo } = fakeRepository();
   await serve(repo, async call => {

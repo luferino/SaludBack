@@ -14,8 +14,12 @@ function text(value: unknown, field: string): string {
 export function validateAttendance(value: unknown): TreatmentAttendanceInput {
   const input = object(value, 'attendance');
   if (Object.keys(input).some(key => !['session_date', 'interventions'].includes(key))) throw new BadRequestError('unknown attendance field');
-  if (typeof input.session_date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(input.session_date) ||
-      new Date(`${input.session_date}T00:00:00Z`).toISOString().slice(0, 10) !== input.session_date) {
+  const sessionDate = input.session_date;
+  if (typeof sessionDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(sessionDate) || sessionDate.startsWith('0000-')) {
+    throw new BadRequestError('session_date must be a valid YYYY-MM-DD date');
+  }
+  const parsedDate = new Date(`${sessionDate}T00:00:00Z`);
+  if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== sessionDate) {
     throw new BadRequestError('session_date must be a valid YYYY-MM-DD date');
   }
   if (!Array.isArray(input.interventions) || input.interventions.length < 1 || input.interventions.length > 64) {
@@ -26,5 +30,5 @@ export function validateAttendance(value: unknown): TreatmentAttendanceInput {
     if (Object.keys(row).some(key => !['tooth', 'treatment'].includes(key)) || Object.keys(row).length !== 2) throw new BadRequestError(`interventions[${index}] requires tooth and treatment only`);
     return { tooth: text(row.tooth, `interventions[${index}].tooth`), treatment: text(row.treatment, `interventions[${index}].treatment`) };
   });
-  return { session_date: input.session_date, interventions };
+  return { session_date: sessionDate, interventions };
 }

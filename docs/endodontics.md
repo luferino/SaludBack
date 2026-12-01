@@ -133,6 +133,18 @@ Errors use `{ "error": { "code": "...", "message": "..." } }`.
 - `409 CONFLICT`: an unexpired `Idempotency-Key` used with another payload (`Idempotency-Key was already used with a different request`); stale version (`draft version changed; reload before saving`); a second report for a draft (`treatment report already exists; reload before saving`); a stale or closed report (`treatment report changed or is closed; reload before saving`); or a draft locked by a closed report (`endodontics draft is locked by a closed treatment report`).
 - Unexpected failures return a generic `500 INTERNAL_SERVER_ERROR`.
 
+## Live PostgreSQL coverage
+
+`tests/integration/endodontics-attendance-approvals.test.js` is discovered by the disposable integration runner. It runs only with the explicit `DISPOSABLE_INTEGRATION_TARGET=true` opt-in and the verified disposable target; without it, its cases skip like the sibling suites. Setup uses public routes for the subject enablement, draft, report, visit, approval and close; SQL seeds only users, contexts, habilitations and patient assignments.
+
+What it is designed to prove, once the owner runs the live suite:
+
+- Direct SQL cannot change an approval. `UPDATE` and `DELETE` on `endodontics_treatment_attendance_approvals` raise SQLSTATE `23514` with the migration message `endodontics treatment attendance approvals are immutable` from `guard_endodontics_treatment_attendance_approval()`, and the catalog trigger `endodontics_treatment_attendance_approval_immutable` (enabled, row-level, BEFORE INSERT/UPDATE/DELETE) is checked first. The approved row is identical afterwards. A second `INSERT` for the same visit passes the trigger and fails with SQLSTATE `23505` on `endodontics_treatment_attendance_approvals_pkey`, leaving the count at one. The public second approval returns `409 attendance already has teacher approval`.
+- Approval and teacher closure of one open report, sent concurrently through HTTP over a few bounded rounds, end in one of two states. Either the approval returns `201` and is recorded before the close (`200`), or it returns `409 treatment report changed or is closed; reload before saving` and no approval is listed. Close is always `200` here, so no `500` is accepted. The draft version is unchanged, the report version advances by one only for the close, and attendance rows are unchanged apart from `teacher_approval`.
+- Approval after closure returns the same `409` and creates no row.
+
+It does not prove exhaustive lock scheduling, the full integration suite, browser behavior, or later migrations. Source-text schema tests and repository doubles are not evidence of these PostgreSQL behaviors.
+
 ## Deferred / out of scope
 
 No automatic diagnosis, combinations validation, severity/category calculation, copied identity/demographics, demographic edits, or changes to other patient histories. No signed patient authorization or consent, signature capture, final teacher approval, return visit, submissions, or clinical-completeness gate. Treatment-report fields are stored as recorded text, with no unit checks, no tooth matching against the diagnostic draft, and no clinical inference. No screen or deployment/publishing work is included.

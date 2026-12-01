@@ -88,7 +88,7 @@ Content fields (API vocabulary; omitted fields are not recorded; no unit validat
 
 - `treated_teeth`: array of up to 8 non-empty text entries. The server does not match these to the draft's `tooth_or_region`.
 - `diagnosis`, `treatment_plan`, `accidents`, `observations`: text or `null`.
-- `session_count`: integer 0 or greater, or `null`. Per-session dates are left to attendance control.
+- `session_count`: integer 0 or greater, or `null`. The manual value applies only when no attendance is registered; see Attendance.
 - `access_procedures`: fixed rows `access_cavity_preparation`, `canal_entry_preparation`, `anticurvature_wear`, and `other`. Each row takes text cells `high_speed_bur`, `low_speed_bur`, `rotary_file`, `manual_file`, and `other`.
 - `technique_checklists`: printed multi-selects. Each entry is `{ "selected": [...], "other_text": text|null }` with unique printed options:
   - `instrumentation_technique`: `manual`, `rotary`, `oscillatory`, `hybrid`, `ultrasonic`, `laser`.
@@ -108,6 +108,12 @@ Lock behavior:
 - Closing runs in one transaction: `status`, the audit fields, and `version` change together. After the draft row lock, the server compares `expected_draft_version` with the draft version; then it compares `expected_version` with the report version. Either mismatch, or an already closed report, returns 409 and writes nothing.
 - A closed report cannot change or be deleted. Its draft cannot change `content` or `version`. The repository returns 409 first, and database triggers reject the same change with SQLSTATE 23514 as a second guard. `draft_id`, `created_by`, and `created_at` never change.
 
+## Attendance
+
+Attendance is an append-only list of dated visits under an open treatment report. `POST /endodontics-drafts/:id/treatment-report/attendance` requires the existing student-author write access and accepts `{ "session_date": "YYYY-MM-DD", "interventions": [{ "tooth": "16", "treatment": "recorded text" }] }`. A visit requires one to 64 interventions; each has non-empty bounded tooth and treatment text. `GET /endodontics-drafts/:id/treatment-report/attendance` uses the existing draft read scope. Multiple interventions in one row count as one visit; visits are never grouped by date and dates are not inferred.
+
+When any attendance exists, report GET, PATCH, and close responses return its row count as `content.session_count`; the derived count is not written into report JSON. PATCH preserves the previously stored manual `session_count` exactly (including `null` or absence) and ignores any replacement count while visits exist. Without attendance, existing manually recorded `session_count` behavior is unchanged. Registering attendance holds the student context locks, then the draft row and report row, inserts the visit, and advances the report version. A teacher closing with an older report version therefore conflicts. Closed reports reject attendance writes, and attendance rows cannot be updated or deleted. Direct SQL attendance inserts also lock and require the existing open report, serializing with closure.
+
 ## Errors
 
 Errors use `{ "error": { "code": "...", "message": "..." } }`.
@@ -121,4 +127,4 @@ Errors use `{ "error": { "code": "...", "message": "..." } }`.
 
 ## Deferred / out of scope
 
-No automatic diagnosis, combinations validation, severity/category calculation, copied identity/demographics, demographic edits, or changes to other patient histories. No signed patient authorization or consent, signature capture, per-session dates or attendance control, discharge, return visit, submissions, or clinical-completeness gate. Treatment-report fields are stored as recorded text, with no unit checks, no tooth matching against the diagnostic draft, and no clinical inference. No screen or deployment/publishing work is included.
+No automatic diagnosis, combinations validation, severity/category calculation, copied identity/demographics, demographic edits, or changes to other patient histories. No signed patient authorization or consent, signature capture, per-session teacher approval, discharge, return visit, submissions, or clinical-completeness gate. Treatment-report fields are stored as recorded text, with no unit checks, no tooth matching against the diagnostic draft, and no clinical inference. No screen or deployment/publishing work is included.

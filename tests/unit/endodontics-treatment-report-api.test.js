@@ -19,7 +19,7 @@ const content = { treated_teeth: ['16'], diagnosis: 'diagnóstico libre', sessio
 // Fake store with the repository's rules: author-only writes, one report per draft, stale and closed refusals,
 // teacher-only close, and draft edits refused once the report is closed. `writes` counts persisted changes.
 function fakeStore() {
-  const state = { draft: { id: '22', author_id: author, content: {}, version: '1' }, report: null, writes: 0 };
+  const state = { draft: { id: '22', author_id: author, content: {}, version: '1' }, report: null, attendance: [], writes: 0 };
   const visibleTo = (actor) => actor.role === 'admin' || actor.id === state.draft.author_id || actor.role === 'teacher';
   const repo = {
     async get(id, actor) { if (!visibleTo(actor)) throw new NotFoundError('endodontics draft was not found'); return state.draft; },
@@ -40,7 +40,7 @@ function fakeStore() {
     },
     async getTreatmentReport(draftId, actor) {
       if (!visibleTo(actor) || !state.report) throw new NotFoundError('endodontics treatment report was not found');
-      return state.report;
+      return state.attendance.length ? { ...state.report, content: { ...state.report.content, session_count: state.attendance.length } } : state.report;
     },
     async editTreatmentReport(draftId, version, next, actor) {
       if (actor.id !== state.draft.author_id || !state.report) throw new NotFoundError('endodontics treatment report was not found');
@@ -54,7 +54,8 @@ function fakeStore() {
       if (state.report.version !== version || state.report.status !== 'draft') throw new ConflictError('treatment report changed or is closed; reload before saving');
       state.report = { ...state.report, status: 'closed', version: String(Number(version) + 1), closed_by: actor.id,
         closed_at: '2026-01-02T00:00:00.000Z', teacher_habilitation_id: 'teacher-period' };
-      state.writes += 1; return state.report;
+      state.writes += 1;
+      return state.attendance.length ? { ...state.report, content: { ...state.report.content, session_count: state.attendance.length } } : state.report;
     },
   };
   return { state, repo };
@@ -149,6 +150,19 @@ test('S3 close: only the in-context teacher with the close permission can close;
     assert.equal(closed.body.teacher_habilitation_id, 'teacher-period');
   });
   assert.equal(state.report.status, 'closed');
+});
+
+test('attendance close response matches the effective count returned by report GET', async () => {
+  const { state, repo } = fakeStore();
+  await serve(repo, async call => {
+    await call('POST', { body: { content } });
+    state.attendance.push({ id: '1' });
+    const read = await call('GET');
+    assert.equal(read.body.content.session_count, 1);
+    const closed = await call('POST', closeBody({ expected_version: '1', expected_draft_version: '1' }));
+    assert.equal(closed.status, 200);
+    assert.equal(closed.body.content.session_count, read.body.content.session_count);
+  });
 });
 
 test('S3 close boundary: admins, students, and teachers without the close permission cannot close and nothing changes', async () => {

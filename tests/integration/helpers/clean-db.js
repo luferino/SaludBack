@@ -10,7 +10,7 @@
  * (every kinesiology_* table plus oral_surgery_practical_evaluations, oral_surgery_operative_reports,
  * oral_surgery_authorizations and oral_surgery_consent_declarations; migration 053 rejects DELETE on the
  * append-only history tables, and TRUNCATE needs every table whose foreign keys reach them) ->
- * oral_surgery_drafts -> hygiene_preventive_procedures -> hygiene_preventive_consent_declarations -> hygiene_preventive_drafts -> endodontics_treatment_reports -> endodontics_draft_create_keys -> endodontics_drafts -> patient_assignments -> patient_context_availabilities ->
+ * oral_surgery_drafts -> hygiene_preventive_procedures -> hygiene_preventive_consent_declarations -> hygiene_preventive_drafts -> endodontics_treatment_attendance + endodontics_treatment_reports -> endodontics_draft_create_keys -> endodontics_drafts -> patient_assignments -> patient_context_availabilities ->
  * student_academic_habilitations -> teacher_academic_habilitations -> students -> teachers ->
  * subject_academic_groups -> academic_groups -> oral_surgery_subjects -> hygiene_preventive_subjects ->
  * subjects -> clinical_records -> patients ->
@@ -157,7 +157,7 @@ export async function cleanDb(pool) {
   await pool.query('TRUNCATE hygiene_preventive_procedures');
   await pool.query('TRUNCATE hygiene_preventive_consent_declarations');
   await pool.query('DELETE FROM hygiene_preventive_drafts');
-  await pool.query('TRUNCATE endodontics_treatment_reports');
+  await pool.query('TRUNCATE endodontics_treatment_attendance, endodontics_treatment_reports');
   await pool.query('DELETE FROM endodontics_draft_create_keys');
   await pool.query('DELETE FROM endodontics_drafts');
   await pool.query('DELETE FROM patient_assignments');

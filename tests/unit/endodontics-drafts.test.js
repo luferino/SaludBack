@@ -133,6 +133,7 @@ test('S2/S3: current migration ledger includes the create-key table and preserve
   assert.ok(files.some(x => x.startsWith('067_'))); assert.ok(files.some(x => x.startsWith('068_')));
   assert.ok(files.includes('071_create_endodontics_draft_create_keys.sql'));
   assert.ok(files.includes('072_create_endodontics_attendance.sql'));
+  assert.ok(files.includes('073_create_endodontics_discharges.sql'));
   const sql = files.filter(x => x.startsWith('067_') || x.startsWith('068_'))
     .map(x => readFileSync(new URL(`../../src/db/migrations/${x}`, import.meta.url), 'utf8')).join('\n');
   assert.match(sql, /endodontics_drafts/); assert.match(sql, /clinical_record_id/);

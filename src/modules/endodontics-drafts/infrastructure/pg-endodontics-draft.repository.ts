@@ -3,9 +3,10 @@ import { createHash } from 'node:crypto';
 import type { Queryable, UnitOfWorkPort } from '../../shared/application/unit-of-work.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../shared/domain/errors.js';
 import type { DraftActor, DraftCreateResult, DraftFilter, DraftInput, DraftRepositoryPort, DraftRow } from '../application/draft.ports.js';
-import type { TreatmentReportRepositoryPort, TreatmentReportRow } from '../application/treatment-report.ports.js';
+import type { TreatmentDischargeRow, TreatmentReportRepositoryPort, TreatmentReportRow } from '../application/treatment-report.ports.js';
 import type { TreatmentContent } from '../domain/treatment-content.js';
 import type { TreatmentAttendanceInput, TreatmentAttendanceRow } from '../domain/attendance.js';
+import type { TreatmentDischargeInput } from '../domain/discharge.js';
 const COLUMNS = `e.id::text, e.clinical_record_id::text, e.patient_id, e.author_id, e.origin_student_habilitation_id, e.origin_subject_id, e.origin_group_id, e.content, e.status, e.version::text, e.created_at, e.updated_at`;
 const REPORT_COLUMNS = `r.draft_id::text, r.content, r.version::text, r.status, r.created_by, r.created_at, r.updated_at, r.closed_by, r.closed_at, r.teacher_habilitation_id::text`;
 const NOT_FOUND = 'endodontics draft was not found';
@@ -159,6 +160,44 @@ export class PgEndodonticsDraftRepository implements DraftRepositoryPort, Treatm
   if (!result.rows.length) throw new NotFoundError(REPORT_NOT_FOUND);
   if (result.rows[0].attendance_id === null) return [];
   return result.rows.map(({ attendance_id: _attendanceId, ...row }) => row);
+ }
+ async getTreatmentDischarge(draftId: string, actor: DraftActor): Promise<TreatmentDischargeRow> {
+  const result = await this.pool.query<TreatmentDischargeRow>(`SELECT d.draft_id::text, d.discharge_date::text, d.return_date::text,
+   d.created_by, d.created_at, d.teacher_habilitation_id::text
+   FROM endodontics_treatment_discharges d
+   JOIN endodontics_treatment_reports r ON r.draft_id=d.draft_id
+   JOIN endodontics_drafts e ON e.id=r.draft_id
+   WHERE e.id=$1 AND ${ACCESS}`, [draftId, actor.id, actor.role]);
+  if (!result.rows[0]) throw new NotFoundError('endodontics treatment discharge was not found');
+  return result.rows[0];
+ }
+ async createTreatmentDischarge(draftId: string, input: TreatmentDischargeInput, actor: DraftActor): Promise<TreatmentDischargeRow> {
+  if (actor.role !== 'teacher') throw new ForbiddenError('teacher instructor role required');
+  return this.uow.withTransaction(async db => {
+   const hint = (await db.query<DraftRow>(`SELECT ${COLUMNS} FROM endodontics_drafts e WHERE e.id=$1`, [draftId])).rows[0];
+   if (!hint) throw new NotFoundError(REPORT_NOT_FOUND);
+   const periods = await db.query<{ id: string }>(`SELECT th.id::text FROM teacher_academic_habilitations th JOIN teachers t ON t.id=th.teacher_id
+    WHERE t.user_id=$1 AND th.subject_id=$2 AND th.academic_group_id=$3 AND th.revoked_at IS NULL ORDER BY th.id FOR UPDATE OF th`,
+    [actor.id, hint.origin_subject_id, hint.origin_group_id]);
+   if (!periods.rows.length) throw new NotFoundError(REPORT_NOT_FOUND);
+   await this.lockDraft(db, draftId);
+   const report = (await db.query<{ status: string }>('SELECT status FROM endodontics_treatment_reports WHERE draft_id=$1 FOR UPDATE', [draftId])).rows[0];
+   if (!report) throw new NotFoundError(REPORT_NOT_FOUND);
+   if (report.status !== 'closed') throw new ConflictError('treatment report must be closed before discharge');
+   const existing = await db.query('SELECT 1 FROM endodontics_treatment_discharges WHERE draft_id=$1 FOR UPDATE', [draftId]);
+   if (existing.rows.length) throw new ConflictError('treatment discharge already exists; reload before saving');
+   try {
+    const created = await db.query<TreatmentDischargeRow>(`INSERT INTO endodontics_treatment_discharges
+     (draft_id, discharge_date, return_date, created_by, teacher_habilitation_id)
+     VALUES ($1, $2::date, $3::date, $4, $5)
+     RETURNING draft_id::text, discharge_date::text, return_date::text, created_by, created_at, teacher_habilitation_id::text`,
+     [draftId, input.discharge_date, input.return_date, actor.id, periods.rows[0].id]);
+    return created.rows[0];
+   } catch (error) {
+    if ((error as { code?: string }).code === '23505') throw new ConflictError('treatment discharge already exists; reload before saving');
+    throw error;
+   }
+  });
  }
  async registerTreatmentAttendance(draftId: string, input: TreatmentAttendanceInput, actor: DraftActor): Promise<TreatmentAttendanceRow> {
   this.student(actor);

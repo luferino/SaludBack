@@ -8,11 +8,12 @@ const schema = () => read(migrations.find(name => name.startsWith('069_')));
 const seed = () => read(migrations.find(name => name.startsWith('070_')));
 
 test('S2/S3 ledger: treatment report schema is numbered 069 and its permission seed 070 directly after the draft migrations', () => {
-  assert.equal(migrations.at(-4), '068_seed_endodontics_draft_permissions.sql');
-  assert.equal(migrations.at(-3), '069_create_endodontics_treatment_reports.sql');
-  assert.equal(migrations.at(-2), '070_seed_endodontics_treatment_report_permissions.sql');
-  assert.equal(migrations.at(-1), '071_create_endodontics_draft_create_keys.sql');
-  assert.equal(migrations.length, 71);
+  assert.equal(migrations.at(-5), '068_seed_endodontics_draft_permissions.sql');
+  assert.equal(migrations.at(-4), '069_create_endodontics_treatment_reports.sql');
+  assert.equal(migrations.at(-3), '070_seed_endodontics_treatment_report_permissions.sql');
+  assert.equal(migrations.at(-2), '071_create_endodontics_draft_create_keys.sql');
+  assert.equal(migrations.at(-1), '072_create_endodontics_attendance.sql');
+  assert.equal(migrations.length, 72);
 });
 
 test('S2/S3 idempotency keys are actor-scoped, payload-only metadata, expiring and cascade with their draft', () => {
@@ -25,6 +26,18 @@ test('S2/S3 idempotency keys are actor-scoped, payload-only metadata, expiring a
   assert.match(sql, /expires_at timestamptz NOT NULL/);
   assert.match(sql, /PRIMARY KEY \(actor_id, idempotency_key\)/);
   assert.doesNotMatch(sql, /content|patient_id|subject_id|group_id/);
+});
+
+test('S2 attendance: visits are separate dated rows with a bounded interventions array and append-only open-report guard', () => {
+  const sql = read('072_create_endodontics_attendance.sql');
+  assert.match(sql, /CREATE TABLE endodontics_treatment_attendance/);
+  assert.match(sql, /draft_id BIGINT NOT NULL REFERENCES endodontics_drafts\(id\) ON DELETE RESTRICT/);
+  assert.match(sql, /session_date DATE NOT NULL/);
+  assert.match(sql, /jsonb_array_length\(interventions\) BETWEEN 1 AND 64/);
+  assert.match(sql, /guard_endodontics_treatment_attendance/);
+  assert.match(sql, /TG_OP <> 'INSERT'/);
+  assert.match(sql, /SELECT status INTO report_status FROM endodontics_treatment_reports WHERE draft_id=NEW\.draft_id FOR UPDATE/);
+  assert.match(sql, /IF NOT FOUND OR report_status <> 'draft'/);
 });
 
 test('S2: exactly one report per draft through a UNIQUE, restrictive link to the diagnostic draft', () => {

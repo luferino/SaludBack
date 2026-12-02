@@ -7,6 +7,7 @@ import { defaultGetActor } from '../../shared/infrastructure/default-get-actor.j
 import { isCanonicalUuid } from '../../subject-groups/application/create-subject-group.usecase.js';
 import { object, validateContent } from '../domain/content.js';
 import { validateTreatmentContent } from '../domain/treatment-content.js';
+import { validateAttendance } from '../domain/attendance.js';
 import type { DraftActor, DraftRepositoryPort, DraftRow } from '../application/draft.ports.js';
 import type { TreatmentReportRepositoryPort, TreatmentReportRow } from '../application/treatment-report.ports.js';
 const MAX_BIGINT = 9223372036854775807n;
@@ -65,6 +66,15 @@ export function createEndodonticsDraftRouter({ repository }: { repository: Draft
     const who = await actor(req, true); const body = object(req.body, 'body'); keys(body, ['content']);
     const result = await repository.createTreatmentReport(decimal(req.params.id, 'draft id'), validateTreatmentContent(body.content ?? {}), who);
     res.status(201).json(serializeReport(result));
+  });
+  router.get('/:id/treatment-report/attendance', async (req, res) => {
+    const items = await repository.listTreatmentAttendance(decimal(req.params.id, 'draft id'), await actor(req, false));
+    res.json({ items });
+  });
+  router.post('/:id/treatment-report/attendance', async (req, res) => {
+    const who = await actor(req, true);
+    const item = await repository.registerTreatmentAttendance(decimal(req.params.id, 'draft id'), validateAttendance(req.body), who);
+    res.status(201).json(item);
   });
   router.get('/:id/treatment-report', async (req, res) => {
     res.json(serializeReport(await repository.getTreatmentReport(decimal(req.params.id, 'draft id'), await actor(req, false))));

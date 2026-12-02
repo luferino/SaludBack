@@ -81,7 +81,7 @@ test('S3 lock: a closed report refuses report PATCH with 409 and never updates',
 
 test('S2/S3 edit: an open report with the current version is replaced in place and its version advances', async () => {
   const updated = { ...report, content, version: '2' };
-  const fake = transactionDouble([[draft], ...studentLocks, [{ id: '22' }], [{ version: '1', status: 'draft' }], [updated]]);
+  const fake = transactionDouble([[draft], ...studentLocks, [{ id: '22' }], [{ version: '1', status: 'draft' }], [{ count: 0 }], [updated]]);
   const result = await new PgEndodonticsDraftRepository(fake.uow, {}).editTreatmentReport('22', '1', content, studentActor);
   assert.equal(result.version, '2');
   const update = fake.calls.at(-1).sql;
@@ -92,7 +92,7 @@ test('S2/S3 edit: an open report with the current version is replaced in place a
 });
 
 test('S3 lock: the report is read only after the draft row lock, so a concurrent close cannot be missed', async () => {
-  const fake = transactionDouble([[draft], ...studentLocks, [{ id: '22' }], [{ version: '1', status: 'draft' }], [{ ...report, version: '2' }]]);
+  const fake = transactionDouble([[draft], ...studentLocks, [{ id: '22' }], [{ version: '1', status: 'draft' }], [{ count: 0 }], [{ ...report, version: '2' }]]);
   await new PgEndodonticsDraftRepository(fake.uow, {}).editTreatmentReport('22', '1', content, studentActor);
   const lock = fake.calls.findIndex(call => /FROM endodontics_drafts WHERE id=\$1 FOR UPDATE/.test(call.sql));
   const reportRead = fake.calls.findIndex(call => /FROM endodontics_treatment_reports WHERE draft_id=\$1 FOR UPDATE/.test(call.sql));
@@ -101,15 +101,16 @@ test('S3 lock: the report is read only after the draft row lock, so a concurrent
 
 test('S3 close: the in-context teacher locks the teacher period, then the draft, then the report, and records closure audit', async () => {
   const closed = { ...report, status: 'closed', version: '2', closed_by: ids.teacher, closed_at: '2026-01-02T00:00:00Z', teacher_habilitation_id: ids.teacherPeriod };
-  const fake = transactionDouble([[draft], [{ id: ids.teacherPeriod }], [{ version: '1' }], [{ version: '1', status: 'draft' }], [closed]]);
+  const fake = transactionDouble([[draft], [{ id: ids.teacherPeriod }], [{ version: '1' }], [{ version: '1', status: 'draft' }], [closed], [{ count: 0 }]]);
   const result = await new PgEndodonticsDraftRepository(fake.uow, {}).closeTreatmentReport('22', '1', '1', { id: ids.teacher, role: 'teacher' });
   assert.equal(result.status, 'closed');
   const order = fake.calls.map(call => `${tableOf(call.sql)}${/FOR UPDATE/.test(call.sql) ? ':lock' : ''}`);
   assert.deepEqual(order, ['endodontics_drafts', 'teacher_academic_habilitations:lock', 'endodontics_drafts:lock',
-    'endodontics_treatment_reports:lock', 'endodontics_treatment_reports']);
+    'endodontics_treatment_reports:lock', 'endodontics_treatment_reports', 'endodontics_treatment_attendance']);
   assert.match(fake.calls[1].sql, /t\.user_id = \$1|t\.user_id=\$1/);
   assert.match(fake.calls[1].sql, /th\.revoked_at IS NULL/);
-  assert.deepEqual(fake.calls.at(-1).params, ['22', '1', ids.teacher, ids.teacherPeriod]);
+  const closeUpdate = fake.calls.find(call => /UPDATE endodontics_treatment_reports AS r SET status = 'closed'/.test(call.sql));
+  assert.deepEqual(closeUpdate.params, ['22', '1', ids.teacher, ids.teacherPeriod]);
 });
 
 test('S3 close boundary: admins and students cannot close and nothing is read or written', async () => {
@@ -167,7 +168,7 @@ test('S3 read scope: the report is read through the same draft access predicate 
   const queries = [];
   const pool = { async query(sql, params) {
     queries.push({ sql, params });
-    if (params[0] === '22' && params[2] === 'teacher' && params[1] === ids.teacher) return { rows: [report] };
+    if (params[0] === '22' && params[2] === 'teacher' && params[1] === ids.teacher) return { rows: [{ ...report, attendance_count: 0 }] };
     return { rows: [] };
   } };
   const repo = new PgEndodonticsDraftRepository({}, pool);
@@ -178,4 +179,77 @@ test('S3 read scope: the report is read through the same draft access predicate 
   assert.match(sql, /JOIN endodontics_drafts e ON e\.id = r\.draft_id/);
   assert.match(sql, /\$3 = 'admin'/);
   assert.match(sql, /t\.user_id=\$2/);
+});
+
+test('attendance replaces client-submitted legacy session_count only in storage while returning the effective count', async () => {
+  const persisted = { ...report, content: { diagnosis: 'saved', session_count: 2 }, version: '2' };
+  const fake = transactionDouble([[draft], ...studentLocks, [{ id: '22' }], [{ version: '1', status: 'draft', content: { session_count: 2 } }],
+    [{ count: 2 }], [persisted]]);
+  const result = await new PgEndodonticsDraftRepository(fake.uow, {}).editTreatmentReport('22', '1',
+    { diagnosis: 'saved', session_count: 99 }, studentActor);
+  assert.deepEqual(fake.calls.at(-1).params, ['22', '1', JSON.stringify({ diagnosis: 'saved', session_count: 2 })]);
+  assert.equal(result.content.session_count, 2);
+});
+
+test('attendance registration holds draft then report before insert and advances report version', async () => {
+  const visit = { id: '1', draft_id: '22', session_date: '2026-04-15', interventions: [{ tooth: '16', treatment: 'access' }] };
+  const fake = transactionDouble([[draft], ...studentLocks, [{ version: '1' }], [{ version: '3', status: 'draft' }], [visit], [{ draft_id: '22' }]]);
+  const result = await new PgEndodonticsDraftRepository(fake.uow, {}).registerTreatmentAttendance('22',
+    { session_date: '2026-04-15', interventions: visit.interventions }, studentActor);
+  assert.deepEqual(result, visit);
+  const order = fake.calls.map(call => `${tableOf(call.sql)}${/FOR UPDATE/.test(call.sql) ? ':lock' : ''}`);
+  assert.deepEqual(order, ['endodontics_drafts', 'students', 'student_academic_habilitations:lock', 'patients:lock',
+    'patient_assignments:lock', 'endodontics_drafts:lock', 'endodontics_treatment_reports:lock',
+    'endodontics_treatment_attendance', 'endodontics_treatment_reports']);
+  assert.match(fake.calls.at(-1).sql, /version=version\+1/);
+});
+
+test('attendance PATCH preserves the stored legacy session_count exactly while returning the derived count', async () => {
+  for (const stored of [7, null, undefined]) {
+    const storedContent = { diagnosis: 'prior', ...(stored === undefined ? {} : { session_count: stored }) };
+    const returned = { ...report, content: { diagnosis: 'replacement' }, version: '2' };
+    const fake = transactionDouble([[draft], ...studentLocks, [{ id: '22' }], [{ version: '1', status: 'draft', content: storedContent }],
+      [{ count: 2 }], [returned]]);
+    const result = await new PgEndodonticsDraftRepository(fake.uow, {}).editTreatmentReport('22', '1',
+      { diagnosis: 'replacement', session_count: 99 }, studentActor);
+    const saved = { diagnosis: 'replacement', ...(stored === undefined ? {} : { session_count: stored }) };
+    assert.deepEqual(fake.calls.at(-1).params, ['22', '1', JSON.stringify(saved)]);
+    assert.deepEqual(result.content, { diagnosis: 'replacement', session_count: 2 });
+  }
+});
+
+test('attendance GET reads report version and count in one authorized statement snapshot', async () => {
+  const row = { ...report, content: { diagnosis: 'prior', session_count: 8 }, version: '4', attendance_count: 3 };
+  const queries = [];
+  const pool = { async query(sql, params) { queries.push({ sql, params }); return { rows: [row] }; } };
+  const result = await new PgEndodonticsDraftRepository({}, pool).getTreatmentReport('22', studentActor);
+  assert.equal(queries.length, 1);
+  assert.match(queries[0].sql, /count\(\*\)/i);
+  assert.match(queries[0].sql, /JOIN endodontics_drafts e/);
+  assert.match(queries[0].sql, /\$3 = 'admin'/);
+  assert.deepEqual(result.content, { diagnosis: 'prior', session_count: 3 });
+  assert.equal(result.version, '4');
+});
+
+test('attendance listing returns authorized empty rows from one authorization/data snapshot and hides unavailable reports', async () => {
+  const queries = [];
+  const pool = { async query(sql, params) {
+    queries.push({ sql, params });
+    return { rows: params[0] === '22' ? [{ attendance_id: null, draft_id: '22' }] : [] };
+  } };
+  const repo = new PgEndodonticsDraftRepository({}, pool);
+  assert.deepEqual(await repo.listTreatmentAttendance('22', studentActor), []);
+  assert.equal(queries.length, 1);
+  assert.match(queries[0].sql, /LEFT JOIN endodontics_treatment_attendance/);
+  await assert.rejects(repo.listTreatmentAttendance('23', studentActor), /endodontics treatment report was not found/);
+  assert.equal(queries.length, 2);
+});
+
+test('close returns the effective attendance-derived count', async () => {
+  const closed = { ...report, content: { diagnosis: 'history', session_count: 9 }, status: 'closed', version: '2' };
+  const fake = transactionDouble([[draft], [{ id: ids.teacherPeriod }], [{ version: '1' }], [{ version: '1', status: 'draft' }],
+    [closed], [{ count: 2 }]]);
+  const result = await new PgEndodonticsDraftRepository(fake.uow, {}).closeTreatmentReport('22', '1', '1', { id: ids.teacher, role: 'teacher' });
+  assert.deepEqual(result.content, { diagnosis: 'history', session_count: 2 });
+  assert.equal(result.version, '2');
 });

@@ -1,5 +1,6 @@
 import type { DraftActor } from './draft.ports.js';
 import type { TreatmentContent } from '../domain/treatment-content.js';
+import type { TreatmentAttendanceInput, TreatmentAttendanceRow } from '../domain/attendance.js';
 
 export interface TreatmentReportRow {
   draft_id: string; content: TreatmentContent; version: string; status: 'draft' | 'closed';
@@ -13,4 +14,6 @@ export interface TreatmentReportRepositoryPort {
   editTreatmentReport(draftId: string, version: string, content: TreatmentContent, actor: DraftActor): Promise<TreatmentReportRow>;
   getTreatmentReport(draftId: string, actor: DraftActor): Promise<TreatmentReportRow>;
   closeTreatmentReport(draftId: string, version: string, draftVersion: string, actor: DraftActor): Promise<TreatmentReportRow>;
+  listTreatmentAttendance(draftId: string, actor: DraftActor): Promise<TreatmentAttendanceRow[]>;
+  registerTreatmentAttendance(draftId: string, input: TreatmentAttendanceInput, actor: DraftActor): Promise<TreatmentAttendanceRow>;
 }

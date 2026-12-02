@@ -62,8 +62,8 @@ test('Reception patient HTTP operations isolate enrollment, atomically register 
       address: norm(target.identity.serverAddress), port: target.identity.serverPort,
     });
     const ledger = await pool.query('SELECT name FROM schema_migrations ORDER BY name');
-    assert.equal(ledger.rowCount, 71);
-    assert.equal(ledger.rows.at(-1).name, '071_create_endodontics_draft_create_keys.sql');
+    assert.equal(ledger.rowCount, 72);
+    assert.equal(ledger.rows.at(-1).name, '072_create_endodontics_attendance.sql');
 
     await pool.query(`INSERT INTO users(id,username,password_hash,role) VALUES
       ($1,$2,'synthetic','admin'),($3,$4,'synthetic','reception'),($5,$6,'synthetic','reception')`,

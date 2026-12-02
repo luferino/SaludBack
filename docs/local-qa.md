@@ -18,6 +18,10 @@ Without `--smoke`, wait for `QA_READY`. Use the displayed API URL with the front
 
 If startup or a check fails, the command exits nonzero. If it cannot verify the cluster stopped, it reports `QA_STOP_UNVERIFIED` and leaves the restricted directory in place for operator inspection. Do not delete it or stop any other PostgreSQL service by guesswork. A hard process kill may prevent cleanup; inspect the exact temporary cluster identity before any manual intervention. No real data should be added to this environment.
 
+## Running the API against a local QA environment file
+
+`npm run qa` starts the SaludBack API with `tsx --env-file=.env.qa src/index.ts --qa-loopback`; this QA-only argument binds the API to IPv4 loopback (`127.0.0.1`). The ordinary `npm run dev` startup remains unchanged and does not opt into this bind. This command is unrelated to `scripts/local-qa.mjs`: it reads a local, untracked `.env.qa` that you prepare yourself and points the API at whatever database that file names. Never commit `.env.qa`, and never point it at a database holding real data.
+
 ## Endodontics fixtures (`--fixtures endodontics`)
 
 `--fixtures endodontics` is opt-in and additive. The default (no option) keeps the Hygiene II fixtures byte-for-byte; the Endodontics mode seeds only the set below in the same fresh cluster and API. It works with and without `--smoke`. Only the ids and page paths are printed; credentials never reach stdout or logs.

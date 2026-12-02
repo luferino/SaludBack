@@ -14,12 +14,21 @@ export interface TreatmentDischargeRow extends TreatmentDischargeInput {
   draft_id: string; created_by: string; created_at: Date | string; teacher_habilitation_id: string;
 }
 
+export interface TreatmentAttendanceApprovalRow {
+  approved_by: string; approved_at: Date | string; teacher_habilitation_id: string;
+}
+
+export interface TreatmentAttendanceApprovalResult extends TreatmentAttendanceApprovalRow {
+  id: string; draft_id: string;
+}
+
 export interface TreatmentReportRepositoryPort {
   createTreatmentReport(draftId: string, content: TreatmentContent, actor: DraftActor): Promise<TreatmentReportRow>;
   editTreatmentReport(draftId: string, version: string, content: TreatmentContent, actor: DraftActor): Promise<TreatmentReportRow>;
   getTreatmentReport(draftId: string, actor: DraftActor): Promise<TreatmentReportRow>;
   closeTreatmentReport(draftId: string, version: string, draftVersion: string, actor: DraftActor): Promise<TreatmentReportRow>;
-  listTreatmentAttendance(draftId: string, actor: DraftActor): Promise<TreatmentAttendanceRow[]>;
+  listTreatmentAttendance(draftId: string, actor: DraftActor): Promise<(TreatmentAttendanceRow & { teacher_approval: TreatmentAttendanceApprovalRow | null })[]>;
+  approveTreatmentAttendance(draftId: string, attendanceId: string, actor: DraftActor): Promise<TreatmentAttendanceApprovalResult>;
   registerTreatmentAttendance(draftId: string, input: TreatmentAttendanceInput, actor: DraftActor): Promise<TreatmentAttendanceRow>;
   getTreatmentDischarge(draftId: string, actor: DraftActor): Promise<TreatmentDischargeRow>;
   createTreatmentDischarge(draftId: string, input: TreatmentDischargeInput, actor: DraftActor): Promise<TreatmentDischargeRow>;

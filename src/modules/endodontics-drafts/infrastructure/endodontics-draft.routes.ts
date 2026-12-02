@@ -10,7 +10,7 @@ import { validateTreatmentContent } from '../domain/treatment-content.js';
 import { validateAttendance } from '../domain/attendance.js';
 import { daysUntilReturn, validateTreatmentDischarge } from '../domain/discharge.js';
 import type { DraftActor, DraftRepositoryPort, DraftRow } from '../application/draft.ports.js';
-import type { TreatmentDischargeRow, TreatmentReportRepositoryPort, TreatmentReportRow } from '../application/treatment-report.ports.js';
+import type { TreatmentAttendanceApprovalResult, TreatmentDischargeRow, TreatmentReportRepositoryPort, TreatmentReportRow } from '../application/treatment-report.ports.js';
 const MAX_BIGINT = 9223372036854775807n;
 function decimal(value: unknown, name: string): string {
   if (typeof value !== 'string' || !/^[1-9]\d{0,18}$/.test(value) || BigInt(value) > MAX_BIGINT) throw new BadRequestError(`${name} must be a positive BIGINT decimal string`);
@@ -92,6 +92,16 @@ export function createEndodonticsDraftRouter({ repository }: { repository: Draft
     const who = await actor(req, true);
     const item = await repository.registerTreatmentAttendance(decimal(req.params.id, 'draft id'), validateAttendance(req.body), who);
     res.status(201).json(item);
+  });
+  router.post('/:id/treatment-report/attendance/:attendanceId/approve', async (req, res) => {
+    await new PermissionGuard('endodontics-treatment-reports:close').authorize(req);
+    const id = await defaultGetActor(req);
+    if (!isCanonicalUuid(id)) throw new UnauthorizedError('A verified UUID actor is required');
+    if ((req as AuthenticatedRequest).auth!.role !== 'teacher') throw new ForbiddenError('teacher instructor role required');
+    if (req.body !== undefined) keys(object(req.body, 'body'), []);
+    const result: TreatmentAttendanceApprovalResult = await repository.approveTreatmentAttendance(
+      decimal(req.params.id, 'draft id'), decimal(req.params.attendanceId, 'attendance id'), { id, role: 'teacher' });
+    res.status(201).json(result);
   });
   router.get('/:id/treatment-report', async (req, res) => {
     res.json(serializeReport(await repository.getTreatmentReport(decimal(req.params.id, 'draft id'), await actor(req, false))));

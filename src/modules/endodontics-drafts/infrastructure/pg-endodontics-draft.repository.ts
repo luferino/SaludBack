@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { Queryable, UnitOfWorkPort } from '../../shared/application/unit-of-work.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../shared/domain/errors.js';
 import type { DraftActor, DraftCreateResult, DraftFilter, DraftInput, DraftRepositoryPort, DraftRow } from '../application/draft.ports.js';
-import type { TreatmentDischargeRow, TreatmentReportRepositoryPort, TreatmentReportRow } from '../application/treatment-report.ports.js';
+import type { TreatmentAttendanceApprovalResult, TreatmentDischargeRow, TreatmentReportRepositoryPort, TreatmentReportRow } from '../application/treatment-report.ports.js';
 import type { TreatmentContent } from '../domain/treatment-content.js';
 import type { TreatmentAttendanceInput, TreatmentAttendanceRow } from '../domain/attendance.js';
 import type { TreatmentDischargeInput } from '../domain/discharge.js';
@@ -151,15 +151,48 @@ export class PgEndodonticsDraftRepository implements DraftRepositoryPort, Treatm
   const { attendance_count: count, ...row } = result.rows[0];
   return withAttendanceCount(row, count);
  }
- async listTreatmentAttendance(draftId: string, actor: DraftActor): Promise<TreatmentAttendanceRow[]> {
-  const result = await this.pool.query<TreatmentAttendanceRow & { attendance_id: string | null }>(`SELECT a.id::text AS attendance_id,
-   a.id::text, a.draft_id::text, a.session_date::text, a.interventions
+ async listTreatmentAttendance(draftId: string, actor: DraftActor): Promise<(TreatmentAttendanceRow & { teacher_approval: { approved_by: string; approved_at: Date | string; teacher_habilitation_id: string } | null })[]> {
+  const result = await this.pool.query<TreatmentAttendanceRow & { attendance_id: string | null; teacher_approval: { approved_by: string; approved_at: Date | string; teacher_habilitation_id: string } | null }>(`SELECT a.id::text AS attendance_id,
+   a.id::text, a.draft_id::text, a.session_date::text, a.interventions,
+   CASE WHEN approval.attendance_id IS NULL THEN NULL ELSE jsonb_build_object(
+    'approved_by', approval.approved_by, 'approved_at', approval.approved_at, 'teacher_habilitation_id', approval.teacher_habilitation_id::text) END AS teacher_approval
    FROM endodontics_treatment_reports r JOIN endodontics_drafts e ON e.id = r.draft_id
    LEFT JOIN endodontics_treatment_attendance a ON a.draft_id=r.draft_id
+   LEFT JOIN endodontics_treatment_attendance_approvals approval ON approval.attendance_id=a.id
    WHERE e.id=$1 AND ${ACCESS} ORDER BY a.id`, [draftId, actor.id, actor.role]);
   if (!result.rows.length) throw new NotFoundError(REPORT_NOT_FOUND);
   if (result.rows[0].attendance_id === null) return [];
   return result.rows.map(({ attendance_id: _attendanceId, ...row }) => row);
+ }
+ async approveTreatmentAttendance(draftId: string, attendanceId: string, actor: DraftActor): Promise<TreatmentAttendanceApprovalResult> {
+  if (actor.role !== 'teacher') throw new ForbiddenError('teacher instructor role required');
+  return this.uow.withTransaction(async db => {
+   const hint = (await db.query<DraftRow>(`SELECT ${COLUMNS} FROM endodontics_drafts e WHERE e.id=$1`, [draftId])).rows[0];
+   if (!hint) throw new NotFoundError(REPORT_NOT_FOUND);
+   const periods = await db.query<{ id: string }>(`SELECT th.id::text FROM teacher_academic_habilitations th JOIN teachers t ON t.id=th.teacher_id
+    WHERE t.user_id=$1 AND th.subject_id=$2 AND th.academic_group_id=$3 AND th.revoked_at IS NULL ORDER BY th.id FOR UPDATE OF th`,
+    [actor.id, hint.origin_subject_id, hint.origin_group_id]);
+   if (!periods.rows.length) throw new NotFoundError(REPORT_NOT_FOUND);
+   await this.lockDraft(db, draftId);
+   const report = (await db.query<{ status: string }>('SELECT status FROM endodontics_treatment_reports WHERE draft_id=$1 FOR UPDATE', [draftId])).rows[0];
+   if (!report) throw new NotFoundError(REPORT_NOT_FOUND);
+   if (report.status !== 'draft') throw new ConflictError(REPORT_CHANGED);
+   const visit = (await db.query<{ id: string; draft_id: string }>(
+    'SELECT id::text, draft_id::text FROM endodontics_treatment_attendance WHERE draft_id=$1 AND id=$2', [draftId, attendanceId])).rows[0];
+   if (!visit) throw new NotFoundError(REPORT_NOT_FOUND);
+   const existing = await db.query('SELECT attendance_id FROM endodontics_treatment_attendance_approvals WHERE attendance_id=$1 FOR UPDATE', [attendanceId]);
+   if (existing.rows.length) throw new ConflictError('attendance already has teacher approval');
+   try {
+    const approved = await db.query<TreatmentAttendanceApprovalResult>(`INSERT INTO endodontics_treatment_attendance_approvals
+     (attendance_id, draft_id, approved_by, teacher_habilitation_id) VALUES ($1, $2, $3, $4)
+     RETURNING attendance_id::text AS id, draft_id::text, approved_by, approved_at, teacher_habilitation_id::text`,
+     [attendanceId, draftId, actor.id, periods.rows[0].id]);
+    return approved.rows[0];
+   } catch (error) {
+    if ((error as { code?: string }).code === '23505') throw new ConflictError('attendance already has teacher approval');
+    throw error;
+   }
+  });
  }
  async getTreatmentDischarge(draftId: string, actor: DraftActor): Promise<TreatmentDischargeRow> {
   const result = await this.pool.query<TreatmentDischargeRow>(`SELECT d.draft_id::text, d.discharge_date::text, d.return_date::text,

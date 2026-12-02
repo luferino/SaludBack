@@ -65,8 +65,8 @@ test('Reception account/grant HTTP paths and scope/revocation serialize on fresh
     assert.equal(canonicalAddress(identity.rows[0].address), canonicalAddress(target.identity.serverAddress));
 
     const ledger = await pool.query('SELECT name FROM schema_migrations ORDER BY name');
-    assert.equal(ledger.rowCount, 73);
-    assert.equal(ledger.rows.at(-1).name, '073_create_endodontics_discharges.sql');
+    assert.equal(ledger.rowCount, 74);
+    assert.equal(ledger.rows.at(-1).name, '074_create_endodontics_attendance_approvals.sql');
     const privileges = await pool.query("SELECT permission FROM role_permissions WHERE role='reception' ORDER BY permission");
     assert.deepEqual(privileges.rows, [{ permission: 'profile:read' }, { permission: 'reception:availability:manage' }, { permission: 'reception:availability:read' }, { permission: 'reception:careers:read' }, { permission: 'reception:patients:manage' }]);
 

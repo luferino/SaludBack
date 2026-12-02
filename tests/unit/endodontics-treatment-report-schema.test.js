@@ -7,14 +7,32 @@ const read = (name) => readFileSync(`src/db/migrations/${name}`, 'utf8');
 const schema = () => read(migrations.find(name => name.startsWith('069_')));
 const seed = () => read(migrations.find(name => name.startsWith('070_')));
 
-test('S2/S3 ledger: endodontics migrations continue sequentially through discharge migration 073', () => {
-  assert.equal(migrations.at(-6), '068_seed_endodontics_draft_permissions.sql');
-  assert.equal(migrations.at(-5), '069_create_endodontics_treatment_reports.sql');
-  assert.equal(migrations.at(-4), '070_seed_endodontics_treatment_report_permissions.sql');
-  assert.equal(migrations.at(-3), '071_create_endodontics_draft_create_keys.sql');
-  assert.equal(migrations.at(-2), '072_create_endodontics_attendance.sql');
-  assert.equal(migrations.at(-1), '073_create_endodontics_discharges.sql');
-  assert.equal(migrations.length, 73);
+test('S2/S3 ledger: endodontics migrations continue sequentially through attendance approvals migration 074', () => {
+  assert.equal(migrations.at(-7), '068_seed_endodontics_draft_permissions.sql');
+  assert.equal(migrations.at(-6), '069_create_endodontics_treatment_reports.sql');
+  assert.equal(migrations.at(-5), '070_seed_endodontics_treatment_report_permissions.sql');
+  assert.equal(migrations.at(-4), '071_create_endodontics_draft_create_keys.sql');
+  assert.equal(migrations.at(-3), '072_create_endodontics_attendance.sql');
+  assert.equal(migrations.at(-2), '073_create_endodontics_discharges.sql');
+  assert.equal(migrations.at(-1), '074_create_endodontics_attendance_approvals.sql');
+  assert.equal(migrations.length, 74);
+});
+
+test('S1/S2: attendance approvals are one-per-visit, audited, immutable, context-bound, and share the close lock chain', () => {
+  const sql = read('074_create_endodontics_attendance_approvals.sql');
+  assert.match(sql, /UNIQUE \(draft_id, id\)/);
+  assert.match(sql, /CREATE TABLE endodontics_treatment_attendance_approvals/);
+  assert.match(sql, /attendance_id BIGINT PRIMARY KEY/);
+  assert.match(sql, /FOREIGN KEY \(draft_id, attendance_id\)\s+REFERENCES endodontics_treatment_attendance\(draft_id, id\)/);
+  assert.match(sql, /draft_id BIGINT NOT NULL REFERENCES endodontics_treatment_reports\(draft_id\)/);
+  assert.match(sql, /approved_by UUID NOT NULL REFERENCES users\(id\)/);
+  assert.match(sql, /approved_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp\(\)/);
+  assert.match(sql, /teacher_habilitation_id UUID NOT NULL REFERENCES teacher_academic_habilitations\(id\)/);
+  assert.match(sql, /th\.subject_id = origin_subject AND th\.academic_group_id = origin_group AND th\.revoked_at IS NULL[\s\S]*FOR UPDATE OF th/);
+  assert.match(sql, /FROM endodontics_drafts WHERE id = NEW\.draft_id FOR UPDATE/);
+  assert.match(sql, /FROM endodontics_treatment_reports WHERE draft_id = NEW\.draft_id FOR UPDATE/);
+  assert.match(sql, /report_status <> 'draft'/);
+  assert.match(sql, /BEFORE INSERT OR UPDATE OR DELETE ON endodontics_treatment_attendance_approvals/);
 });
 
 test('S2/S3 idempotency keys are actor-scoped, payload-only metadata, expiring and cascade with their draft', () => {
@@ -125,13 +143,13 @@ test('S2/S3 access reuse: writes and reads go through the existing draft permiss
 test('F3 inventory: integration cleanup, required-table and empty-baseline lists name endodontics treatment tables', () => {
   for (const file of ['tests/integration/groups.test.js', 'tests/integration/subject-groups.test.js']) {
     const source = readFileSync(file, 'utf8');
-    assert.match(source, /const CLEANUP_TABLES = \[[\s\S]*?'endodontics_treatment_discharges'[\s\S]*?'endodontics_treatment_reports'[\s\S]*?'endodontics_draft_create_keys'[\s\S]*?\];/, `${file} CLEANUP_TABLES`);
-    // Reports are cleaned by TRUNCATE (a closed report cannot be DELETEd), so they belong to the truncate-only group.
-    assert.match(source, /const HISTORY_ORAL_SURGERY_TABLES = \[[^\]]*'endodontics_treatment_discharges'[^\]]*'endodontics_treatment_reports'/, `${file} truncate-only group`);
+    assert.match(source, /const CLEANUP_TABLES = \[[\s\S]*?'endodontics_treatment_attendance_approvals'[\s\S]*?'endodontics_treatment_attendance'[\s\S]*?'endodontics_treatment_discharges'[\s\S]*?'endodontics_treatment_reports'[\s\S]*?'endodontics_draft_create_keys'[\s\S]*?\];/, `${file} CLEANUP_TABLES`);
+    // Approval, attendance and reports are cleaned by TRUNCATE, preserving their guards and FK closure.
+    assert.match(source, /const HISTORY_ORAL_SURGERY_TABLES = \[[^\]]*'endodontics_treatment_attendance_approvals'[^\]]*'endodontics_treatment_attendance'[^\]]*'endodontics_treatment_discharges'[^\]]*'endodontics_treatment_reports'/, `${file} truncate-only group`);
   }
   assert.match(readFileSync('tests/integration/student-habilitations.test.js', 'utf8'),
-    /const REQUIRED_TABLES = \[[\s\S]*?'endodontics_treatment_discharges'[\s\S]*?'endodontics_treatment_reports'[\s\S]*?'endodontics_draft_create_keys'[\s\S]*?\];/);
-  assert.match(readFileSync('tests/helpers/disposable-integration-target.js', 'utf8'), /REQUIRED_EMPTY_BASELINE_TABLES = \[[\s\S]*?'endodontics_treatment_discharges'[\s\S]*?'endodontics_draft_create_keys'[\s\S]*?\];/);
+    /const REQUIRED_TABLES = \[[\s\S]*?'endodontics_treatment_attendance_approvals'[\s\S]*?'endodontics_treatment_attendance'[\s\S]*?'endodontics_treatment_discharges'[\s\S]*?'endodontics_treatment_reports'[\s\S]*?'endodontics_draft_create_keys'[\s\S]*?\];/);
+  assert.match(readFileSync('tests/helpers/disposable-integration-target.js', 'utf8'), /REQUIRED_EMPTY_BASELINE_TABLES = \[[\s\S]*?'endodontics_treatment_attendance_approvals'[\s\S]*?'endodontics_treatment_discharges'[\s\S]*?'endodontics_draft_create_keys'[\s\S]*?\];/);
   assert.match(readFileSync('tests/integration/helpers/clean-db.js', 'utf8'), /DELETE FROM endodontics_draft_create_keys/);
   const drafts = readFileSync('tests/integration/kinesiology-evaluation-drafts.test.js', 'utf8');
   assert.match(drafts, /\(SELECT count\(\*\)::int FROM endodontics_treatment_reports\) endodontics_treatment_reports/);

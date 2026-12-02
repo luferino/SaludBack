@@ -7,10 +7,12 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { parseOptions } from './local-qa/options.mjs';
 
-const HELP = 'Usage: node scripts/local-qa.mjs --disposable [--smoke]\n' +
+const HELP = 'Usage: node scripts/local-qa.mjs --disposable [--smoke] [--fixtures endodontics]\n' +
   'Starts a disposable Windows PostgreSQL 18 and a loopback API with synthetic Hygiene II drafts.\n' +
-  '--smoke verifies the API and stops without issuing browser login credentials.\n';
+  '--smoke verifies the API and stops without issuing browser login credentials.\n' +
+  '--fixtures endodontics replaces Hygiene II with synthetic Endodontics drafts A-G, a student, a teacher, and a docente; works with and without --smoke.\n';
 const args = process.argv.slice(2);
 if (args.length === 1 && args[0] === '--help') {
   process.stdout.write(HELP);
@@ -20,14 +22,16 @@ function refuse(reason) {
   console.error(`QA_REFUSED: ${reason}`);
   process.exit(2);
 }
-if (args[0] !== '--disposable' || !(args.length === 1 || (args.length === 2 && args[1] === '--smoke'))) {
+const options = parseOptions(args);
+if (!options) {
   refuse('use --help or --disposable [--smoke].');
 }
 if (Object.keys(process.env).some((key) => /^(PG|DATABASE_URL$|JWT_|ADMIN_|NODE_OPTIONS$|NODE_PATH$|NODE_PG_FORCE_NATIVE$)/i.test(key))) {
   refuse('remove inherited database, authentication, and Node loader overrides.');
 }
 if (process.platform !== 'win32') refuse('this command requires Windows and PostgreSQL 18.');
-const smoke = args.length === 2;
+const smoke = options.smoke;
+const fixtures = options.fixtures;
 const workspace = fileURLToPath(new URL('../', import.meta.url));
 const bin = 'C:/Program Files/PostgreSQL/18/bin';
 const systemBin = 'C:/Windows/System32';
@@ -128,6 +132,28 @@ try {
   const api = `http://127.0.0.1:${server.address().port}`;
   stage = 'synthetic seed and public readback';
   assert.equal((await fetch(api, { signal: AbortSignal.timeout(5000) })).status, 200);
+  if (fixtures === 'endodontics') {
+    const { DRAFT_PLAN, handoffText, printableSummary, seedEndodontics, verifyEndodonticsReadback } = await import('./local-qa-endodontics-fixture.mjs');
+    stage = 'endodontics seed';
+    const fixture = await seedEndodontics({ api, pool, adminUser: account.username, adminPassword: account.password, bcryptCost: Number(env.BCRYPT_COST) });
+    stage = 'endodontics public readback';
+    const endodonticsChecks = await verifyEndodonticsReadback(fixture);
+    if (smoke) {
+      console.log(`QA_SMOKE_OK fixtures=endodontics drafts=${DRAFT_PLAN.length} endodontics_checks=${endodonticsChecks}`);
+    } else {
+      writeFileSync(handoff, handoffText(fixture.accounts), { flag: 'wx', mode: 0o600 });
+      console.log(`QA_READY api=${api} fixtures=endodontics drafts=${DRAFT_PLAN.length} expires_minutes=24`);
+      console.log(`QA_LOCAL_LOGIN_FILE ${handoff}`);
+      console.log(`QA_FINISH_MARKER ${finish}`);
+      for (const line of printableSummary(fixture)) console.log(line);
+      const until = Date.now() + 24 * 60 * 1000;
+      await new Promise((resolve) => {
+        const tick = setInterval(() => {
+          if (stopping || existsSync(finish) || Date.now() >= until) { clearInterval(tick); resolve(); }
+        }, 500);
+      });
+    }
+  } else {
   const a = await seed(api, account.username, account.password);
   const b = await seed(api, account.username, account.password);
   assert.notEqual(a.subject_id, b.subject_id);
@@ -158,6 +184,7 @@ try {
         if (stopping || existsSync(finish) || Date.now() >= until) { clearInterval(tick); resolve(); }
       }, 500);
     });
+  }
   }
 } catch (error) {
   console.error(`QA_FAILED stage=${stage} kind=${error.code ?? error.name}`);

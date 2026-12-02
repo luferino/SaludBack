@@ -8,8 +8,9 @@ import { isCanonicalUuid } from '../../subject-groups/application/create-subject
 import { object, validateContent } from '../domain/content.js';
 import { validateTreatmentContent } from '../domain/treatment-content.js';
 import { validateAttendance } from '../domain/attendance.js';
+import { daysUntilReturn, validateTreatmentDischarge } from '../domain/discharge.js';
 import type { DraftActor, DraftRepositoryPort, DraftRow } from '../application/draft.ports.js';
-import type { TreatmentReportRepositoryPort, TreatmentReportRow } from '../application/treatment-report.ports.js';
+import type { TreatmentDischargeRow, TreatmentReportRepositoryPort, TreatmentReportRow } from '../application/treatment-report.ports.js';
 const MAX_BIGINT = 9223372036854775807n;
 function decimal(value: unknown, name: string): string {
   if (typeof value !== 'string' || !/^[1-9]\d{0,18}$/.test(value) || BigInt(value) > MAX_BIGINT) throw new BadRequestError(`${name} must be a positive BIGINT decimal string`);
@@ -28,6 +29,10 @@ async function actor(req: Request, write: boolean): Promise<DraftActor> {
   return { id, role };
 }
 function serialize(row: DraftRow) { return { ...row, created_at: new Date(row.created_at).toISOString(), updated_at: new Date(row.updated_at).toISOString() }; }
+function serializeDischarge(row: TreatmentDischargeRow) {
+  return { ...row, days_until_return: daysUntilReturn(row.discharge_date, row.return_date),
+    created_at: new Date(row.created_at).toISOString() };
+}
 function serializeReport(row: TreatmentReportRow) {
   const iso = (value: Date | string | null) => value === null ? null : new Date(value).toISOString();
   return { ...row, created_at: iso(row.created_at), updated_at: iso(row.updated_at), closed_at: iso(row.closed_at) };
@@ -66,6 +71,18 @@ export function createEndodonticsDraftRouter({ repository }: { repository: Draft
     const who = await actor(req, true); const body = object(req.body, 'body'); keys(body, ['content']);
     const result = await repository.createTreatmentReport(decimal(req.params.id, 'draft id'), validateTreatmentContent(body.content ?? {}), who);
     res.status(201).json(serializeReport(result));
+  });
+  router.post('/:id/treatment-report/discharge', async (req, res) => {
+    await new PermissionGuard('endodontics-treatment-reports:close').authorize(req);
+    const id = await defaultGetActor(req);
+    if (!isCanonicalUuid(id)) throw new UnauthorizedError('A verified UUID actor is required');
+    if ((req as AuthenticatedRequest).auth!.role !== 'teacher') throw new ForbiddenError('teacher instructor role required');
+    const result = await repository.createTreatmentDischarge(decimal(req.params.id, 'draft id'), validateTreatmentDischarge(object(req.body, 'body')),
+      { id, role: 'teacher' });
+    res.status(201).json(serializeDischarge(result));
+  });
+  router.get('/:id/treatment-report/discharge', async (req, res) => {
+    res.json(serializeDischarge(await repository.getTreatmentDischarge(decimal(req.params.id, 'draft id'), await actor(req, false))));
   });
   router.get('/:id/treatment-report/attendance', async (req, res) => {
     const items = await repository.listTreatmentAttendance(decimal(req.params.id, 'draft id'), await actor(req, false));

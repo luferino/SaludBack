@@ -7,7 +7,7 @@ This delivery adds explicit Endodontics subject links, an incomplete student-aut
 - `endodontics-subjects:read` and `endodontics-subjects:write`: administrator-managed subject links (T1).
 - `endodontics-drafts:write`: student creates and replaces their own draft. The repository checks the student's active Endodontics subject/group habilitation and active patient assignment transactionally. A current reactivated habilitation/assignment restores access for the original author.
 - `endodontics-drafts:read`: students read their own drafts while active context and assignment remain valid; teachers read drafts only in their active subject/group context; administrators read globally. Teacher and administrator access is read-only.
-- `endodontics-treatment-reports:close`: granted to `teacher` only (migration 070). The closing teacher needs an active habilitation in the draft's own subject/group. Students and administrators never hold it.
+- `endodontics-treatment-reports:close`: granted to `teacher` only (migration 070). The closing teacher and discharge author need an active habilitation in the draft's own subject/group. Students and administrators never hold it.
 - Treatment reports have no separate read or write permission: the student author creates and edits with `endodontics-drafts:write`, and anyone who can read the draft reads its report with `endodontics-drafts:read`.
 
 `GET /endodontics-subjects/mine` uses `endodontics-drafts:read`; it is available to students and teachers and returns only `{ subject_id, academic_group_id }` pairs for their active Endodontics contexts. It rejects other roles and query parameters and sends `Cache-Control: no-store`.
@@ -26,6 +26,8 @@ All endpoints are authenticated. The server reloads the caller's permissions for
 | `GET` | `/endodontics-drafts/:id/treatment-report` | Read the draft's report with the draft read scope; requires `endodontics-drafts:read`. |
 | `PATCH` | `/endodontics-drafts/:id/treatment-report` | Replace the report's full content while open if `expected_version` matches; requires `endodontics-drafts:write` and student author role. |
 | `POST` | `/endodontics-drafts/:id/treatment-report/close` | Close and lock the report and its draft; requires `endodontics-treatment-reports:close` and the teacher role in the draft's context, `expected_version` and `expected_draft_version`. Either mismatch returns 409 and changes nothing. |
+| `POST` | `/endodontics-drafts/:id/treatment-report/discharge` | Record one separate discharge after report closure; requires `endodontics-treatment-reports:close` and the teacher role in the draft's context. |
+| `GET` | `/endodontics-drafts/:id/treatment-report/discharge` | Read the discharge using the existing draft read scope. |
 
 Create body:
 
@@ -114,6 +116,10 @@ Attendance is an append-only list of dated visits under an open treatment report
 
 When any attendance exists, report GET, PATCH, and close responses return its row count as `content.session_count`; the derived count is not written into report JSON. PATCH preserves the previously stored manual `session_count` exactly (including `null` or absence) and ignores any replacement count while visits exist. Without attendance, existing manually recorded `session_count` behavior is unchanged. Registering attendance holds the student context locks, then the draft row and report row, inserts the visit, and advances the report version. A teacher closing with an older report version therefore conflicts. Closed reports reject attendance writes, and attendance rows cannot be updated or deleted. Direct SQL attendance inserts also lock and require the existing open report, serializing with closure.
 
+## Discharge
+
+A discharge is a separate, one-per-report immutable record; closing a report does not create it. Only an authorized teacher in the draft's active subject/group context can register it, and the treatment report must already be closed. Students and other existing draft readers can read it but cannot change it. Create body: `{ "discharge_date": "2026-04-01", "return_date": "2026-04-08" }`; `return_date` may be omitted or `null`. Dates must be real `YYYY-MM-DD` calendar dates (year 0000 is invalid), and a return date cannot precede discharge. Responses include the audit author, time, and teacher habilitation. `days_until_return` is derived from the two local calendar dates, including zero for same-day return; it is `null` when there is no return date and is never stored. A return date records a plan only, not an appointment or confirmation of attendance. Creation leaves the closed report, diagnostic, and their versions unchanged; duplicates return 409.
+
 ## Errors
 
 Errors use `{ "error": { "code": "...", "message": "..." } }`.
@@ -127,4 +133,4 @@ Errors use `{ "error": { "code": "...", "message": "..." } }`.
 
 ## Deferred / out of scope
 
-No automatic diagnosis, combinations validation, severity/category calculation, copied identity/demographics, demographic edits, or changes to other patient histories. No signed patient authorization or consent, signature capture, per-session teacher approval, discharge, return visit, submissions, or clinical-completeness gate. Treatment-report fields are stored as recorded text, with no unit checks, no tooth matching against the diagnostic draft, and no clinical inference. No screen or deployment/publishing work is included.
+No automatic diagnosis, combinations validation, severity/category calculation, copied identity/demographics, demographic edits, or changes to other patient histories. No signed patient authorization or consent, signature capture, per-session teacher approval, return visit, submissions, or clinical-completeness gate. Treatment-report fields are stored as recorded text, with no unit checks, no tooth matching against the diagnostic draft, and no clinical inference. No screen or deployment/publishing work is included.

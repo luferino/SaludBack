@@ -1,6 +1,7 @@
 import type { DraftActor } from './draft.ports.js';
 import type { TreatmentContent } from '../domain/treatment-content.js';
 import type { TreatmentAttendanceInput, TreatmentAttendanceRow } from '../domain/attendance.js';
+import type { TreatmentDischargeInput } from '../domain/discharge.js';
 
 export interface TreatmentReportRow {
   draft_id: string; content: TreatmentContent; version: string; status: 'draft' | 'closed';
@@ -9,6 +10,10 @@ export interface TreatmentReportRow {
 }
 
 // One report per diagnostic draft, addressed by the draft id. Writes are author-only, closing is teacher-only.
+export interface TreatmentDischargeRow extends TreatmentDischargeInput {
+  draft_id: string; created_by: string; created_at: Date | string; teacher_habilitation_id: string;
+}
+
 export interface TreatmentReportRepositoryPort {
   createTreatmentReport(draftId: string, content: TreatmentContent, actor: DraftActor): Promise<TreatmentReportRow>;
   editTreatmentReport(draftId: string, version: string, content: TreatmentContent, actor: DraftActor): Promise<TreatmentReportRow>;
@@ -16,4 +21,6 @@ export interface TreatmentReportRepositoryPort {
   closeTreatmentReport(draftId: string, version: string, draftVersion: string, actor: DraftActor): Promise<TreatmentReportRow>;
   listTreatmentAttendance(draftId: string, actor: DraftActor): Promise<TreatmentAttendanceRow[]>;
   registerTreatmentAttendance(draftId: string, input: TreatmentAttendanceInput, actor: DraftActor): Promise<TreatmentAttendanceRow>;
+  getTreatmentDischarge(draftId: string, actor: DraftActor): Promise<TreatmentDischargeRow>;
+  createTreatmentDischarge(draftId: string, input: TreatmentDischargeInput, actor: DraftActor): Promise<TreatmentDischargeRow>;
 }

@@ -204,7 +204,7 @@ test('S2/S3/S5: signed-paper declarations preserve history and require renewal a
     let state = await history(author);
     assert.equal(state.body.current_declaration_id, null); assert.equal(state.body.plan_revision, '2');
     assert.deepEqual(state.body.declarations, [declared.body]);
-    const obsoleteAttachment = await uploadConsentPdf(`${url}/${declared.body.id}/attachment`, author);
+    const obsoleteAttachment = await uploadConsentPdf(`${draft}/consent/${declared.body.id}/attachment`, author);
     assert.equal(obsoleteAttachment.status, 409);
     assert.deepEqual(await obsoleteAttachment.json(), { error: { code: 'CONFLICT', message: 'consent declaration is not for the current plan' } });
     assert.deepEqual(await history(author), state);

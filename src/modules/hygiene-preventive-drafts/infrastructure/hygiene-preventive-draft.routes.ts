@@ -1,9 +1,11 @@
 import { Router } from 'express';
 import type { Request } from 'express';
+import type { LiveRoleReader } from '../../auth/application/active-role.ports.js';
 import { PermissionGuard } from '../../shared/application/guard.js';
 import { BadRequestError, ForbiddenError, UnauthorizedError } from '../../shared/domain/errors.js';
 import type { AuthenticatedRequest } from '../../shared/application/authenticated-request.js';
 import { defaultGetActor } from '../../shared/infrastructure/default-get-actor.js';
+import { listSearchQuery } from '../../shared/infrastructure/list-search-query.js';
 import { isCanonicalUuid } from '../../subject-groups/application/create-subject-group.usecase.js';
 import { object, validateContent, withComputedValues } from '../domain/content.js';
 import { procedureDate, procedureDescription } from '../domain/procedure.js';
@@ -77,7 +79,10 @@ function page(value: unknown, name: string, fallback: number, max: number): numb
   return Number(value);
 }
 
-export function createHygienePreventiveDraftRouter({ repository }: { repository: DraftRepositoryPort }): Router {
+export function createHygienePreventiveDraftRouter({ repository, liveRoles }: {
+  repository: DraftRepositoryPort;
+  liveRoles: LiveRoleReader;
+}): Router {
   const router = Router();
   router.post('/', async (req, res) => {
     const who = await actor(req, true);
@@ -101,6 +106,16 @@ export function createHygienePreventiveDraftRouter({ repository }: { repository:
       offset: page(req.query.offset, 'offset', 0, 2147483647),
     }, who);
     res.json({ items: items.map(serialize) });
+  });
+  router.get('/patient-options', async (req, res) => {
+    const who = await actor(req, false);
+    if (who.role !== 'admin') throw new ForbiddenError('Admin role required');
+    if (!await liveRoles.isValidActiveRole(who.id, 'admin')) throw new UnauthorizedError('Invalid or missing token');
+    const { q, limit, offset } = listSearchQuery(req, 20);
+    if (!q) throw new BadRequestError('q is required');
+    if (q.includes('\u0000')) throw new BadRequestError('q must not contain NUL');
+    const items = await repository.searchPatientOptions({ q, limit, offset });
+    res.set('Cache-Control', 'no-store').json({ items, limit, offset });
   });
   router.get('/:id', async (req, res) => {
     const who = await actor(req, false);

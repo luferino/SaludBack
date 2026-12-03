@@ -18,7 +18,7 @@ export function mountClinicalRoutes(app: Express, dependencies: AppDependencies[
     createOralSurgeryDraftRouter({ repository: dependencies.oralSurgeryDraftRepository }));
 
   app.use('/hygiene-preventive-drafts', authenticate(tokenService, matrixReader, roleGrantRepository),
-    createHygienePreventiveDraftRouter({ repository: dependencies.hygienePreventiveDraftRepository }));
+    createHygienePreventiveDraftRouter({ repository: dependencies.hygienePreventiveDraftRepository, liveRoles: roleGrantRepository }));
 
   app.use('/endodontics-drafts', authenticate(tokenService, matrixReader, roleGrantRepository),
     createEndodonticsDraftRouter({ repository: dependencies.endodonticsDraftRepository }));

@@ -14,7 +14,7 @@ test('cleanDb truncates clinical history first, before drafts, and replays close
   const draftDelete = calls.indexOf('DELETE FROM oral_surgery_drafts');
   assert.equal(historyTruncate, 0);
   assert.ok(historyTruncate < draftDelete);
-  for (const table of ['kinesiology_evaluations', 'kinesiology_evaluation_submissions', 'oral_surgery_practical_evaluations', 'oral_surgery_operative_reports', 'oral_surgery_authorizations', 'oral_surgery_consent_declarations']) {
+  for (const table of ['kinesiology_evaluations', 'kinesiology_evaluation_submissions', 'oral_surgery_practical_evaluations', 'oral_surgery_operative_reports', 'oral_surgery_authorizations', 'oral_surgery_consent_declarations', 'oral_surgery_consent_attachments']) {
     assert.match(calls[historyTruncate], new RegExp(`\\b${table}\\b`), table);
   }
   assert.ok(calls.indexOf('TRUNCATE role_permissions, permissions RESTART IDENTITY') > draftDelete);

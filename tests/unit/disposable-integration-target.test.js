@@ -114,6 +114,7 @@ test('requires every known application table in the empty baseline', () => {
   assert.ok(REQUIRED_EMPTY_BASELINE_TABLES.includes('oral_surgery_practical_evaluations'));
   assert.ok(REQUIRED_EMPTY_BASELINE_TABLES.includes('reception_patient_enrollments'));
   assert.ok(REQUIRED_EMPTY_BASELINE_TABLES.includes('oral_surgery_operative_reports'));
+  assert.ok(REQUIRED_EMPTY_BASELINE_TABLES.includes('oral_surgery_consent_attachments'));
   rejectsSafely(cloneTarget({ emptyBaseline: { irrelevant: 0 } }), /complete disposable database empty baseline required/);
   const missing = { ...validTarget.emptyBaseline }; delete missing.patients;
   rejectsSafely(cloneTarget({ emptyBaseline: missing }), /complete disposable database empty baseline required/);
@@ -187,8 +188,8 @@ test('legacy integration preflights match the canonical permission/grant invento
 
   assert.match(habilitations,/assert\.deepEqual\(new Set\(required\.map\(\(\{ tablename \}\) => tablename\)\), new Set\(REQUIRED_TABLES\)/);
   assert.doesNotMatch(habilitations,/required\.length,\s*24/);
-  assert.match(assignments,/exact expected migration ledger 001-074 is required before fixture cleanup/);
-  assert.match(drafts,/exact migration ledger 001–074 required before cleanup/);
+  assert.match(assignments,/exact expected migration ledger 001-075 is required before fixture cleanup/);
+  assert.match(drafts,/exact migration ledger 001–075 required before cleanup/);
 });
 
 test('rejects changed live identity, schema fingerprint, and nonempty baselines', () => {

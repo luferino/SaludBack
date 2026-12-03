@@ -11,7 +11,9 @@ const PROTECTED = [
   'oral_surgery_practical_evaluations',
 ];
 const MUTABLE = ['kinesiology_evaluations', 'kinesiology_evolutions', 'oral_surgery_drafts', 'hygiene_preventive_drafts', 'endodontics_drafts', 'oral_surgery_operative_reports', 'clinical_records'];
-const TRUNCATE_CLOSURE = [...PROTECTED, 'kinesiology_evaluations', 'kinesiology_evolutions', 'oral_surgery_operative_reports'];
+// The attachment references a protected consent declaration but is not itself guarded by migration 053.
+const TRUNCATE_CLOSURE = [...PROTECTED, 'kinesiology_evaluations', 'kinesiology_evolutions',
+  'oral_surgery_operative_reports', 'oral_surgery_consent_attachments'];
 
 test('S1/S2: migration 053 rejects every DELETE statement on exactly the append-only clinical history tables', () => {
   const sql = readFileSync('src/db/migrations/053_guard_clinical_history_deletes.sql', 'utf8');

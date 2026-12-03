@@ -423,6 +423,54 @@ export class PgOralSurgeryDraftRepository implements DraftRepositoryPort {
     });
   }
 
+  async saveConsentAttachment(id: string, declarationId: string, pdf: Buffer, actor: DraftActor): Promise<void> {
+    this.student(actor);
+    await this.unitOfWork.withTransaction(async db => {
+      const hint = (await db.query<Pick<DraftRow, 'patient_id' | 'origin_subject_id' | 'origin_group_id'>>(
+        `SELECT e.patient_id, e.origin_subject_id, e.origin_group_id
+         FROM oral_surgery_drafts e JOIN users u ON u.id = e.author_id
+         WHERE e.id = $1 AND u.id = $2 AND u.role = 'estudiante' FOR SHARE OF u`, [id, actor.id],
+      )).rows[0];
+      if (!hint) throw new NotFoundError(DRAFT_NOT_FOUND);
+      try {
+        await this.authorizeWrite(db, { patientId: hint.patient_id, subjectId: hint.origin_subject_id, groupId: hint.origin_group_id }, actor);
+      } catch (error) {
+        if (error instanceof ForbiddenError || error instanceof NotFoundError) throw new NotFoundError(DRAFT_NOT_FOUND);
+        throw error;
+      }
+      // Use the same draft row lock as plan edits and teacher closure.
+      const draft = (await db.query<{ plan_revision: string }>(
+        'SELECT plan_revision::text FROM oral_surgery_drafts WHERE id = $1 FOR UPDATE', [id],
+      )).rows[0];
+      if (!draft) throw new NotFoundError(DRAFT_NOT_FOUND);
+      await this.assertOpen(db, id);
+      const declaration = (await db.query<{ plan_revision: string }>(
+        'SELECT plan_revision::text FROM oral_surgery_consent_declarations WHERE draft_id = $1 AND id = $2', [id, declarationId],
+      )).rows[0];
+      if (!declaration) throw new NotFoundError('consent declaration was not found');
+      if (declaration.plan_revision !== draft.plan_revision) throw new ConflictError('consent declaration is not for the current plan');
+      const inserted = await db.query(
+        `INSERT INTO oral_surgery_consent_attachments (consent_declaration_id, pdf, uploaded_by)
+         VALUES ($1, $2, $3) ON CONFLICT (consent_declaration_id) DO NOTHING RETURNING consent_declaration_id`,
+        [declarationId, pdf, actor.id],
+      );
+      if (!inserted.rows.length) throw new ConflictError('consent attachment already exists');
+    });
+  }
+
+  async getConsentAttachment(id: string, declarationId: string, actor: DraftActor): Promise<Buffer> {
+    const result = await this.pool.query<{ pdf: Buffer }>(
+      `SELECT a.pdf FROM oral_surgery_drafts e
+       JOIN oral_surgery_consent_declarations d ON d.draft_id = e.id
+       JOIN oral_surgery_consent_attachments a ON a.consent_declaration_id = d.id
+       JOIN users u ON u.id = $2 AND u.role = $3
+       WHERE e.id = $1 AND d.id = $4 AND $3 IN ('estudiante', 'teacher') AND ${READ_ACCESS}`,
+      [id, actor.id, actor.role, declarationId],
+    );
+    if (!result.rows[0]) throw new NotFoundError('consent attachment was not found');
+    return result.rows[0].pdf;
+  }
+
   async consentHistory(id: string, actor: DraftActor): Promise<ConsentHistory> {
     // One statement keeps access, current plan and history in the same MVCC snapshot.
     const result = await this.pool.query<ConsentHistory>(

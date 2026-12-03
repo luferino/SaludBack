@@ -8,14 +8,15 @@ const schema = () => read(migrations.find(name => name.startsWith('069_')));
 const seed = () => read(migrations.find(name => name.startsWith('070_')));
 
 test('S2/S3 ledger: endodontics migrations continue sequentially through attendance approvals migration 074', () => {
-  assert.equal(migrations.at(-7), '068_seed_endodontics_draft_permissions.sql');
-  assert.equal(migrations.at(-6), '069_create_endodontics_treatment_reports.sql');
-  assert.equal(migrations.at(-5), '070_seed_endodontics_treatment_report_permissions.sql');
-  assert.equal(migrations.at(-4), '071_create_endodontics_draft_create_keys.sql');
-  assert.equal(migrations.at(-3), '072_create_endodontics_attendance.sql');
-  assert.equal(migrations.at(-2), '073_create_endodontics_discharges.sql');
-  assert.equal(migrations.at(-1), '074_create_endodontics_attendance_approvals.sql');
-  assert.equal(migrations.length, 74);
+  assert.equal(migrations[67], '068_seed_endodontics_draft_permissions.sql');
+  assert.equal(migrations[68], '069_create_endodontics_treatment_reports.sql');
+  assert.equal(migrations[69], '070_seed_endodontics_treatment_report_permissions.sql');
+  assert.equal(migrations[70], '071_create_endodontics_draft_create_keys.sql');
+  assert.equal(migrations[71], '072_create_endodontics_attendance.sql');
+  assert.equal(migrations[72], '073_create_endodontics_discharges.sql');
+  assert.equal(migrations[73], '074_create_endodontics_attendance_approvals.sql');
+  assert.equal(migrations[74], '075_create_oral_surgery_consent_attachments.sql');
+  assert.equal(migrations.length, 75);
 });
 
 test('S1/S2: attendance approvals are one-per-visit, audited, immutable, context-bound, and share the close lock chain', () => {

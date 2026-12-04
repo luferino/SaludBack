@@ -77,7 +77,7 @@ test('hygiene-preventive-drafts keeps clinical actions in a transport-independen
   assert.doesNotMatch(composition, /createHygienePreventiveDraftRouter\(\{[^}]*repository:/s);
 });
 
-for (const module of ['kinesiology-evaluations', 'kinesiology-evolutions', 'patient-assignments', 'assignment-report']) {
+for (const module of ['kinesiology-evaluations', 'kinesiology-evolutions', 'patient-assignments', 'assignment-report', 'endodontics-drafts']) {
   test(`${module} preserves inward dependencies and a compatibility-only barrel`, () => {
     const root = `src/modules/${module}`;
     const barrel = readFileSync(`${root}/index.ts`, 'utf8');
@@ -91,10 +91,20 @@ for (const module of ['kinesiology-evaluations', 'kinesiology-evolutions', 'pati
         if (layer === 'domain') assert.doesNotMatch(content, /\/application\//);
       }
     }
-    for (const path of sources(`${root}/infrastructure/routes`)) {
+    const routeRoot = module === 'endodontics-drafts' ? `${root}/infrastructure` : `${root}/infrastructure/routes`;
+    for (const path of sources(routeRoot).filter(path => module !== 'endodontics-drafts' || path.endsWith('endodontics-draft.routes.ts'))) {
       const content = readFileSync(path, 'utf8');
       assert.doesNotMatch(content, /Pg\w+Repository|repository\.(?:create|edit|submit|reassign|end|list|countByContext)/);
       assert.match(content, /application\//);
+      if (module === 'endodontics-drafts') {
+        assert.doesNotMatch(content, /\brepository\.[A-Za-z]\w*\s*\(/);
+        assert.doesNotMatch(content, /validate(?:Content|TreatmentContent|Attendance|TreatmentDischarge)\(/,
+          'clinical validation belongs inside public application actions');
+        assert.match(content, /service\./, 'routes delegate clinical actions to the application service');
+        const mounts = readFileSync('src/bootstrap/routes/clinical.routes.ts', 'utf8');
+        assert.match(mounts, /createEndodonticsDraftRouter\(\{\s*service:\s*dependencies\.endodonticsDraftService\s*\}\)/,
+          'production mounts the Endodontics router with only its application service');
+      }
     }
   });
 }

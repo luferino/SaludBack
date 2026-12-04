@@ -16,7 +16,7 @@ import { PgOralSurgerySubjectRepository } from '../modules/oral-surgery-subjects
 import { HygienePreventiveDraftService, PgHygienePreventiveDraftRepository } from '../modules/hygiene-preventive-drafts/index.js';
 import { PgHygienePreventiveSubjectRepository } from '../modules/hygiene-preventive-subjects/index.js';
 import { PgEndodonticsSubjectRepository } from '../modules/endodontics-subjects/index.js';
-import { PgEndodonticsDraftRepository } from '../modules/endodontics-drafts/index.js';
+import { EndodonticsDraftService, PgEndodonticsDraftRepository } from '../modules/endodontics-drafts/index.js';
 import { PgCareerRepository } from '../modules/careers/infrastructure/repositories/pg-career.repository.js';
 import { PgSubjectRepository } from '../modules/subjects/infrastructure/repositories/pg-subject.repository.js';
 import { PgGroupRepository } from '../modules/groups/infrastructure/repositories/pg-group.repository.js';
@@ -62,6 +62,7 @@ export function createDependencies(pool: Pool) {
   const oralSurgeryDraftService = new DraftService(oralSurgeryDraftRepository);
   const hygienePreventiveDraftRepository = new PgHygienePreventiveDraftRepository(unitOfWork, pool);
   const endodonticsDraftRepository = new PgEndodonticsDraftRepository(unitOfWork, pool);
+  const endodonticsDraftService = new EndodonticsDraftService(endodonticsDraftRepository);
   const hasher = new BcryptHasher(config.bcryptCost);
   const tokenService = new JwtTokenService({
     secret: config.jwtSecret,
@@ -93,7 +94,7 @@ export function createDependencies(pool: Pool) {
     clinical: {
       oralSurgeryDraftRepository, oralSurgeryDraftService,
       hygienePreventiveDraftService: new HygienePreventiveDraftService(hygienePreventiveDraftRepository),
-      endodonticsDraftRepository,
+      endodonticsDraftService,
       assignmentRepository: patientAssignmentRepository,
       assignmentReportService: new AssignmentReportService(new PgAssignmentReportRepository(pool)),
       availabilityRepository: patientAvailabilityRepository,

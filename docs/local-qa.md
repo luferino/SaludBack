@@ -8,6 +8,8 @@ node scripts/local-qa.mjs --disposable --smoke
 node scripts/local-qa.mjs --disposable
 node scripts/local-qa.mjs --disposable --smoke --fixtures endodontics
 node scripts/local-qa.mjs --disposable --fixtures endodontics
+node scripts/local-qa.mjs --disposable --smoke --fixtures oral-surgery-prereqs
+node scripts/local-qa.mjs --disposable --fixtures oral-surgery-prereqs
 ```
 
 This command is separate from the regular development and integration commands. It requires PostgreSQL 18 at `C:/Program Files/PostgreSQL/18/bin` and the Windows `whoami.exe` and `icacls.exe` under `C:/Windows/System32`. Use a clean shell without injected PostgreSQL, database URL, JWT, admin, or Node loader settings. The command does not read project environment files, accept a database URL, or connect to an existing PostgreSQL instance.
@@ -21,6 +23,21 @@ If startup or a check fails, the command exits nonzero. If it cannot verify the 
 ## Running the API against a local QA environment file
 
 `npm run qa` starts the SaludBack API with `tsx --env-file=.env.qa src/index.ts --qa-loopback`; this QA-only argument binds the API to IPv4 loopback (`127.0.0.1`). The ordinary `npm run dev` startup remains unchanged and does not opt into this bind. This command is unrelated to `scripts/local-qa.mjs`: it reads a local, untracked `.env.qa` that you prepare yourself and points the API at whatever database that file names. Never commit `.env.qa`, and never point it at a database holding real data.
+
+## Oral Surgery prerequisites (`--fixtures oral-surgery-prereqs`)
+
+Run the disposable preset; it never targets a development database:
+
+```sh
+node scripts/local-qa.mjs --disposable --smoke --fixtures oral-surgery-prereqs
+node scripts/local-qa.mjs --disposable --fixtures oral-surgery-prereqs
+```
+
+- Smoke logs in as the bootstrapped admin, creates a generated Reception account with an Odontology grant, a teacher and student, an Odontology subject/group association, Oral Surgery enablement, and teacher/student habilitations. It logs in as all three generated roles, checks required token permissions and reads the grants, habilitations, and role-visible subject/group context back through public API routes. The teacher must have `oral-surgery-drafts:authorize`, `oral-surgery-drafts:close`, and `oral-surgery-drafts:grade` for walkthrough C2–C4; the preset only verifies existing seeded grants and never adds them. No patient, availability, assignment, clinical draft, consent, or upload is created.
+- Treat smoke as successful only when it exits 0 and prints both `QA_SMOKE_OK fixtures=oral-surgery-prereqs` and `QA_STOPPED_AND_REMOVED`; it creates no login file or browser handoff.
+- For the interactive command, wait for `QA_READY`, then open `QA_LOCAL_LOGIN_FILE` locally. It contains the bootstrapped synthetic admin and generated Reception, teacher, and student credentials; it is written after verified readback inside the restricted disposable directory and removed during cleanup. Keep the file operator-only: give each participant only their corresponding Reception, teacher, or student credentials; never distribute the full file or the admin credentials. Stdout contains only synthetic ids/context. Do not copy credentials into logs, screenshots, or chat.
+- Use the displayed API with the frontend at `http://127.0.0.1:4610`. Finish with the printed empty `QA_FINISH_MARKER` file or Ctrl+C once; wait for `QA_STOPPED_AND_REMOVED`. If cleanup prints `QA_STOP_UNVERIFIED`, leave the restricted directory for operator inspection; do not delete it or stop another PostgreSQL service by guesswork.
+- The preset adds only prerequisites to the fresh cluster; the tester creates the fictitious patient, availability, assignment, consent, and clinical work during the walkthrough. It has no persistent loader and does not alter the existing Hygiene or Endodontics defaults.
 
 ## Endodontics fixtures (`--fixtures endodontics`)
 

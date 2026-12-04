@@ -9,6 +9,7 @@ Usá este guion para recorrer Salud cambiando de rol en cada etapa. La prueba em
 - Prepará una cuenta de Administración, una de Recepción, una docente y una estudiantil. Si una cuenta tiene varios roles, confirmá el **rol activo** antes de cada etapa.
 - Administración confirma que Recepción tiene acceso a la carrera de prueba y que el docente tiene una habilitación activa en la materia y grupo. El docente habilita al estudiante en ese mismo contexto. Para Odontología, confirmá que el formulario del módulo correspondiente está habilitado. Si falta algo, seguí el [manual de Administración](01-administracion.md).
 - Elegí un paciente ficticio diferente para cada recorrido. Anotá carrera, materia y grupo de cada caso para no mezclar contextos. En cada fila, marcá **OK**, **Falló** o **Bloqueado** según lo que realmente veas.
+- Para preparar únicamente los prerrequisitos de Cirugía Bucal I en una base descartable, Administración puede usar `node scripts/local-qa.mjs --disposable --fixtures oral-surgery-prereqs` (o `--smoke` para comprobarlos sin handoff). El preset entrega Administración (solo para el operador), Recepción, docente, estudiante y contexto habilitado; **no** crea paciente, disponibilidad, asignación ni registros clínicos. El operador comparte con cada participante solo sus credenciales correspondientes, nunca las del administrador ni el archivo completo. Consultá [QA local descartable](../local-qa.md) para handoff y cierre.
 
 ## 1. Llegada del paciente y derivación · común a los tres casos
 

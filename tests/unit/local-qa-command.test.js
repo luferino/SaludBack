@@ -7,10 +7,11 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('../../scripts/local-qa.mjs', import.meta.url));
-const help = 'Usage: node scripts/local-qa.mjs --disposable [--smoke] [--fixtures endodontics]\n' +
+const help = 'Usage: node scripts/local-qa.mjs --disposable [--smoke] [--fixtures endodontics|oral-surgery-prereqs]\n' +
   'Starts a disposable Windows PostgreSQL 18 and a loopback API with synthetic Hygiene II drafts.\n' +
   '--smoke verifies the API and stops without issuing browser login credentials.\n' +
-  '--fixtures endodontics replaces Hygiene II with synthetic Endodontics drafts A-G, a student, a teacher, and a docente; works with and without --smoke.\n';
+  '--fixtures endodontics replaces Hygiene II with synthetic Endodontics drafts A-G, a student, a teacher, and a docente; works with and without --smoke.\n' +
+  '--fixtures oral-surgery-prereqs seeds verified Oral Surgery I role prerequisites only; works with and without --smoke.\n';
 
 for (const entry of [
   { name: 'help', args: ['--help'], code: 0, stdout: help, stderr: '' },

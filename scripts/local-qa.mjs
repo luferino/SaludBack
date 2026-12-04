@@ -9,10 +9,11 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseOptions } from './local-qa/options.mjs';
 
-const HELP = 'Usage: node scripts/local-qa.mjs --disposable [--smoke] [--fixtures endodontics]\n' +
+const HELP = 'Usage: node scripts/local-qa.mjs --disposable [--smoke] [--fixtures endodontics|oral-surgery-prereqs]\n' +
   'Starts a disposable Windows PostgreSQL 18 and a loopback API with synthetic Hygiene II drafts.\n' +
   '--smoke verifies the API and stops without issuing browser login credentials.\n' +
-  '--fixtures endodontics replaces Hygiene II with synthetic Endodontics drafts A-G, a student, a teacher, and a docente; works with and without --smoke.\n';
+  '--fixtures endodontics replaces Hygiene II with synthetic Endodontics drafts A-G, a student, a teacher, and a docente; works with and without --smoke.\n' +
+  '--fixtures oral-surgery-prereqs seeds verified Oral Surgery I role prerequisites only; works with and without --smoke.\n';
 const args = process.argv.slice(2);
 if (args.length === 1 && args[0] === '--help') {
   process.stdout.write(HELP);
@@ -132,7 +133,26 @@ try {
   const api = `http://127.0.0.1:${server.address().port}`;
   stage = 'synthetic seed and public readback';
   assert.equal((await fetch(api, { signal: AbortSignal.timeout(5000) })).status, 200);
-  if (fixtures === 'endodontics') {
+  if (fixtures === 'oral-surgery-prereqs') {
+    const { handoffText, printableSummary, seedOralSurgeryPrereqs } = await import('./local-qa-oral-surgery-prereqs-fixture.mjs');
+    stage = 'oral-surgery prerequisites seed and public readback';
+    const fixture = await seedOralSurgeryPrereqs({ api, adminUser: account.username, adminPassword: account.password });
+    if (smoke) {
+      console.log(`QA_SMOKE_OK fixtures=oral-surgery-prereqs subject=${fixture.subjectId} group=${fixture.groupId} reception=${fixture.receptionId} teacher=${fixture.teacherId} student=${fixture.studentId}`);
+    } else {
+      writeFileSync(handoff, handoffText(fixture.accounts), { flag: 'wx', mode: 0o600 });
+      console.log(`QA_READY api=${api} fixtures=oral-surgery-prereqs expires_minutes=24`);
+      console.log(`QA_LOCAL_LOGIN_FILE ${handoff}`);
+      console.log(`QA_FINISH_MARKER ${finish}`);
+      for (const line of printableSummary(fixture)) console.log(line);
+      const until = Date.now() + 24 * 60 * 1000;
+      await new Promise((resolve) => {
+        const tick = setInterval(() => {
+          if (stopping || existsSync(finish) || Date.now() >= until) { clearInterval(tick); resolve(); }
+        }, 500);
+      });
+    }
+  } else if (fixtures === 'endodontics') {
     const { DRAFT_PLAN, handoffText, printableSummary, seedEndodontics, verifyEndodonticsReadback } = await import('./local-qa-endodontics-fixture.mjs');
     stage = 'endodontics seed';
     const fixture = await seedEndodontics({ api, pool, adminUser: account.username, adminPassword: account.password, bcryptCost: Number(env.BCRYPT_COST) });

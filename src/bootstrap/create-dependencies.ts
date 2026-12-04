@@ -11,7 +11,7 @@ import { PgPatientRepository } from '../modules/patients/infrastructure/reposito
 import { PgPatientPersonalDataAccessRepository } from '../modules/patients/infrastructure/repositories/pg-patient-personal-data-access.repository.js';
 import { PgStudentRepository } from '../modules/students/infrastructure/repositories/pg-student.repository.js';
 import { PgTeacherRepository } from '../modules/teachers/infrastructure/repositories/pg-teacher.repository.js';
-import { PgOralSurgeryDraftRepository } from '../modules/oral-surgery-drafts/index.js';
+import { DraftService, PgOralSurgeryDraftRepository } from '../modules/oral-surgery-drafts/index.js';
 import { PgOralSurgerySubjectRepository } from '../modules/oral-surgery-subjects/index.js';
 import { PgHygienePreventiveDraftRepository } from '../modules/hygiene-preventive-drafts/index.js';
 import { PgHygienePreventiveSubjectRepository } from '../modules/hygiene-preventive-subjects/index.js';
@@ -59,6 +59,7 @@ export function createDependencies(pool: Pool) {
   const kinesiologyEvaluationRepository = new PgKinesiologyEvaluationRepository(unitOfWork, pool);
   const kinesiologyEvolutionRepository = new PgKinesiologyEvolutionRepository(unitOfWork, pool);
   const oralSurgeryDraftRepository = new PgOralSurgeryDraftRepository(unitOfWork, pool);
+  const oralSurgeryDraftService = new DraftService(oralSurgeryDraftRepository);
   const hygienePreventiveDraftRepository = new PgHygienePreventiveDraftRepository(unitOfWork, pool);
   const endodonticsDraftRepository = new PgEndodonticsDraftRepository(unitOfWork, pool);
   const hasher = new BcryptHasher(config.bcryptCost);
@@ -90,7 +91,7 @@ export function createDependencies(pool: Pool) {
       tokenService, matrixReader, roleGrantRepository,
     },
     clinical: {
-      oralSurgeryDraftRepository, hygienePreventiveDraftRepository, endodonticsDraftRepository,
+      oralSurgeryDraftRepository, oralSurgeryDraftService, hygienePreventiveDraftRepository, endodonticsDraftRepository,
       assignmentRepository: patientAssignmentRepository,
       assignmentReportService: new AssignmentReportService(new PgAssignmentReportRepository(pool)),
       availabilityRepository: patientAvailabilityRepository,

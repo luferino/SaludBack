@@ -60,6 +60,23 @@ test('oral-surgery-drafts routes delegate clinical workflows to a transport-inde
   assert.match(service, /validatePracticalItems/);
 });
 
+test('hygiene-preventive-drafts keeps clinical actions in a transport-independent application service', () => {
+  const root = 'src/modules/hygiene-preventive-drafts';
+  const barrel = readFileSync(`${root}/index.ts`, 'utf8');
+  assert.doesNotMatch(barrel, /\b(class|function|interface)\b/, 'barrel must not implement behavior');
+  const servicePath = `${root}/application/draft.service.ts`;
+  const service = readFileSync(servicePath, 'utf8');
+  assert.doesNotMatch(service, /from\s+['"](?:express|pg)['"]|\/infrastructure\/|\bQueryable\b|\bSELECT\b|\bINSERT INTO\b/);
+  const route = readFileSync(`${root}/infrastructure/hygiene-preventive-draft.routes.ts`, 'utf8');
+  assert.match(route, /application\/draft\.service\.js/);
+  assert.match(route, /\bapplication\.[A-Za-z]\w*\s*\(/);
+  assert.doesNotMatch(route, /\brepository\.[A-Za-z]\w*\s*\(/);
+  assert.doesNotMatch(route, /(?:validateContent|procedureDate|procedureDescription|consentSignerName|consentSignerDocument)\s*\(/);
+  const composition = readFileSync('src/bootstrap/routes/clinical.routes.ts', 'utf8');
+  assert.match(composition, /createHygienePreventiveDraftRouter\(\{ service: dependencies\.hygienePreventiveDraftService, liveRoles: roleGrantRepository \}\)/);
+  assert.doesNotMatch(composition, /createHygienePreventiveDraftRouter\(\{[^}]*repository:/s);
+});
+
 for (const module of ['kinesiology-evaluations', 'kinesiology-evolutions', 'patient-assignments', 'assignment-report']) {
   test(`${module} preserves inward dependencies and a compatibility-only barrel`, () => {
     const root = `src/modules/${module}`;

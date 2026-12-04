@@ -78,6 +78,13 @@ rule as the other layered modules:
 | `infrastructure/repositories` | PostgreSQL queries, projections, ordered locks and atomic port operations |
 | `index.ts` | Compatibility exports used by the composition root in `src/app.ts` |
 
+Hygiene Preventive Dentistry II drafts use the same application boundary: the
+application service owns clinical content, procedure and consent validation and
+calls the existing atomic repository port. Express retains request parsing,
+allowlists, authorization, verified actors and response serialization. Production
+mounts inject the service; the router's repository-only factory input remains for
+existing clients and tests.
+
 Repository ports describe **atomic contextual operations**, not independent CRUD
 steps. PostgreSQL adapters must check live authorization and invoke state-dependent
 policies inside the same transaction, at their existing lock positions. In

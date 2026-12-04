@@ -7,10 +7,9 @@ import type { AuthenticatedRequest } from '../../shared/application/authenticate
 import { defaultGetActor } from '../../shared/infrastructure/default-get-actor.js';
 import { listSearchQuery } from '../../shared/infrastructure/list-search-query.js';
 import { isCanonicalUuid } from '../../subject-groups/application/create-subject-group.usecase.js';
-import { object, validateContent, withComputedValues } from '../domain/content.js';
-import { procedureDate, procedureDescription } from '../domain/procedure.js';
-import { consentSignerDocument, consentSignerName } from '../domain/consent.js';
-import type { ConsentDeclarationRow, ConsentHistoryRow, ConsentInput, DraftActor, DraftRepositoryPort, DraftRow, ProcedureInput, ProcedureRow } from '../application/draft.ports.js';
+import { object, withComputedValues } from '../domain/content.js';
+import type { ConsentDeclarationRow, ConsentHistoryRow, DraftActor, DraftRepositoryPort, DraftRow, ProcedureRow } from '../application/draft.ports.js';
+import { HygienePreventiveDraftService } from '../application/draft.service.js';
 
 const MAX_BIGINT = 9223372036854775807n;
 function decimal(value: unknown, name: string): string {
@@ -41,22 +40,6 @@ function serialize(row: DraftRow) {
     created_at: new Date(row.created_at).toISOString(), updated_at: new Date(row.updated_at).toISOString(),
   };
 }
-function procedureFields(body: Record<string, unknown>): ProcedureInput {
-  return { procedureDate: procedureDate(body.procedure_date), description: procedureDescription(body.description) };
-}
-// Paper-consent attestation: the body names the signer; patient signers never send name or documento.
-function consentFields(body: Record<string, unknown>): ConsentInput {
-  if (body.paper_signed !== true) throw new BadRequestError('paper_signed must be true');
-  if (body.signer !== 'patient' && body.signer !== 'parent') throw new BadRequestError('signer must be patient or parent');
-  if (body.signer === 'patient') {
-    if (body.signer_name !== undefined || body.signer_document !== undefined) {
-      throw new BadRequestError('signer_name and signer_document are only accepted for a parent signer');
-    }
-    return { signer: 'patient', signerName: null, signerDocument: null };
-  }
-  return { signer: 'parent', signerName: consentSignerName(body.signer_name),
-    signerDocument: consentSignerDocument(body.signer_document) };
-}
 function serializeConsent(row: ConsentDeclarationRow) {
   return { ...row, declared_at: new Date(row.declared_at).toISOString() };
 }
@@ -79,19 +62,22 @@ function page(value: unknown, name: string, fallback: number, max: number): numb
   return Number(value);
 }
 
-export function createHygienePreventiveDraftRouter({ repository, liveRoles }: {
-  repository: DraftRepositoryPort;
-  liveRoles: LiveRoleReader;
-}): Router {
+type HygieneDraftRouterDependencies = { liveRoles: LiveRoleReader } & (
+  { service: HygienePreventiveDraftService } | { repository: DraftRepositoryPort }
+);
+
+export function createHygienePreventiveDraftRouter(dependencies: HygieneDraftRouterDependencies): Router {
+  const { liveRoles } = dependencies;
+  const application = 'service' in dependencies ? dependencies.service : new HygienePreventiveDraftService(dependencies.repository);
   const router = Router();
   router.post('/', async (req, res) => {
     const who = await actor(req, true);
     const body = object(req.body, 'body');
     keys(body, ['patient_id', 'subject_id', 'academic_group_id', 'content']);
-    const result = await repository.create({
+    const result = await application.create({
       patientId: uuid(body.patient_id, 'patient_id'), subjectId: uuid(body.subject_id, 'subject_id'),
       groupId: uuid(body.academic_group_id, 'academic_group_id'),
-      content: validateContent(body.content === undefined ? {} : body.content),
+      content: body.content === undefined ? {} : body.content,
     }, who);
     res.status(201).json(serialize(result));
   });
@@ -99,7 +85,7 @@ export function createHygienePreventiveDraftRouter({ repository, liveRoles }: {
     const who = await actor(req, false);
     keys(req.query, ['patient_id', 'subject_id', 'academic_group_id', 'limit', 'offset']);
     const optionalUuid = (name: string) => req.query[name] === undefined ? undefined : uuid(req.query[name], name);
-    const items = await repository.list({
+    const items = await application.list({
       patientId: optionalUuid('patient_id'), subjectId: optionalUuid('subject_id'),
       groupId: optionalUuid('academic_group_id'),
       limit: page(req.query.limit, 'limit', 50, 100),
@@ -114,24 +100,24 @@ export function createHygienePreventiveDraftRouter({ repository, liveRoles }: {
     const { q, limit, offset } = listSearchQuery(req, 20);
     if (!q) throw new BadRequestError('q is required');
     if (q.includes('\u0000')) throw new BadRequestError('q must not contain NUL');
-    const items = await repository.searchPatientOptions({ q, limit, offset });
+    const items = await application.searchPatientOptions({ q, limit, offset });
     res.set('Cache-Control', 'no-store').json({ items, limit, offset });
   });
   router.get('/:id', async (req, res) => {
     const who = await actor(req, false);
-    res.json(serialize(await repository.get(decimal(req.params.id, 'draft id'), who)));
+    res.json(serialize(await application.get(decimal(req.params.id, 'draft id'), who)));
   });
   router.patch('/:id', async (req, res) => {
     const who = await actor(req, true);
     const body = object(req.body, 'body');
     keys(body, ['content', 'expected_version']);
-    res.json(serialize(await repository.edit(decimal(req.params.id, 'draft id'),
-      decimal(body.expected_version, 'expected_version'), validateContent(body.content), who)));
+    res.json(serialize(await application.edit(decimal(req.params.id, 'draft id'),
+      decimal(body.expected_version, 'expected_version'), body.content, who)));
   });
   router.get('/:id/procedures', async (req, res) => {
     const who = await actor(req, false);
     if (Object.keys(req.query).length) throw new BadRequestError('query parameters are not supported');
-    const items = await repository.listProcedures(decimal(req.params.id, 'draft id'), who);
+    const items = await application.listProcedures(decimal(req.params.id, 'draft id'), who);
     res.json({ items: items.map(serializeProcedure) });
   });
   router.post('/:id/procedures', async (req, res) => {
@@ -139,7 +125,7 @@ export function createHygienePreventiveDraftRouter({ repository, liveRoles }: {
     const draftId = decimal(req.params.id, 'draft id');
     const body = object(req.body, 'body');
     keys(body, ['procedure_date', 'description']);
-    res.status(201).json(serializeProcedure(await repository.addProcedure(draftId, procedureFields(body), who)));
+    res.status(201).json(serializeProcedure(await application.addProcedure(draftId, { procedureDate: body.procedure_date, description: body.description }, who)));
   });
   router.patch('/:id/procedures/:procedureId', async (req, res) => {
     const who = await actor(req, true);
@@ -147,13 +133,13 @@ export function createHygienePreventiveDraftRouter({ repository, liveRoles }: {
     const procedureId = decimal(req.params.procedureId, 'procedure id');
     const body = object(req.body, 'body');
     keys(body, ['expected_version', 'procedure_date', 'description']);
-    res.json(serializeProcedure(await repository.editProcedure(draftId, procedureId,
-      decimal(body.expected_version, 'expected_version'), procedureFields(body), who)));
+    res.json(serializeProcedure(await application.editProcedure(draftId, procedureId,
+      decimal(body.expected_version, 'expected_version'), { procedureDate: body.procedure_date, description: body.description }, who)));
   });
   router.delete('/:id/procedures/:procedureId', async (req, res) => {
     const who = await actor(req, true);
     keys(req.query, ['expected_version']);
-    await repository.deleteProcedure(decimal(req.params.id, 'draft id'), decimal(req.params.procedureId, 'procedure id'),
+    await application.deleteProcedure(decimal(req.params.id, 'draft id'), decimal(req.params.procedureId, 'procedure id'),
       decimal(req.query.expected_version, 'expected_version'), who);
     res.status(204).end();
   });
@@ -167,20 +153,21 @@ export function createHygienePreventiveDraftRouter({ repository, liveRoles }: {
     const procedureId = decimal(req.params.procedureId, 'procedure id');
     const body = object(req.body, 'body');
     keys(body, ['expected_version']);
-    res.json(serializeProcedure(await repository.approveProcedure(draftId, procedureId,
+    res.json(serializeProcedure(await application.approveProcedure(draftId, procedureId,
       decimal(body.expected_version, 'expected_version'), { id, role })));
   });
   router.get('/:id/consent', async (req, res) => {
     const who = await actor(req, false);
     if (Object.keys(req.query).length) throw new BadRequestError('query parameters are not supported');
-    res.json(serializeConsentHistory(await repository.consentHistory(decimal(req.params.id, 'draft id'), who)));
+    res.json(serializeConsentHistory(await application.consentHistory(decimal(req.params.id, 'draft id'), who)));
   });
   router.post('/:id/consent', async (req, res) => {
     const who = await actor(req, true);
     const draftId = decimal(req.params.id, 'draft id');
     const body = object(req.body, 'body');
     keys(body, ['paper_signed', 'signer', 'signer_name', 'signer_document']);
-    res.status(201).json(serializeConsent(await repository.declareConsent(draftId, consentFields(body), who)));
+    res.status(201).json(serializeConsent(await application.declareConsent(draftId, { paperSigned: body.paper_signed, signer: body.signer,
+      signerName: body.signer_name, signerDocument: body.signer_document }, who)));
   });
   return router;
 }

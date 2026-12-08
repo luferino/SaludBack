@@ -80,6 +80,51 @@ async function fixture() {
   return { admin, student, teacher, students, periods, teacherPeriods, patient, origin, other, foreign, tokens, teachers };
 }
 
+test('Hygiene admin name lookup returns unique options for patients with drafts, not the registry',
+  { skip: !selected, timeout: 120000 }, async () => {
+    const f = await fixture();
+    const [admin, teacher, , author] = f.tokens;
+    const endpoint = '/hygiene-preventive-drafts';
+    const insertPatient = async (first, last) => {
+      const document = name('document');
+      const result = await pool.query(`INSERT INTO patients(documento,nombres,apellidos,fecha_nacimiento,email,celular,sexo,direccion)
+        VALUES ($1,$2,$3,'2000-01-01',$4,'00000000','F','Fixture') RETURNING id`,
+      [document, first, last, `${name('patient')}@example.test`]);
+      return { patient_id: result.rows[0].id, nombres: first, apellidos: last, document };
+    };
+    const { document, ...first } = await insertPatient('Ana Lookup%_', 'Alpha');
+    const { document: _, ...second } = await insertPatient('Ana LookupXY', 'Zulu');
+    await insertPatient('Ana Lookup%_', 'Excluded');
+    assert.equal((await request('POST', '/hygiene-preventive-subjects', admin, { subject_id: f.origin.subject })).status, 201);
+    for (const item of [first, second]) {
+      await pool.query('INSERT INTO patient_assignments(patient_id,student_habilitation_id,subject_id,assigned_by) VALUES ($1,$2,$3,$4)',
+        [item.patient_id, f.periods[0].id, f.origin.subject, f.teacher.id]);
+    }
+    for (const item of [first, first, second]) {
+      assert.equal((await request('POST', endpoint, author, { patient_id: item.patient_id,
+        subject_id: f.origin.subject, academic_group_id: f.origin.group })).status, 201);
+    }
+    const lookup = (q, token = admin, page = '') => request('GET', `${endpoint}/patient-options?q=${encodeURIComponent(q)}${page}`, token);
+    const ok = (items, limit = 20, offset = 0) => ({ status: 200, body: { items, limit, offset } });
+    assert.deepEqual(await lookup('ana LOOKUP'), ok([first, second]));
+    assert.deepEqual(await lookup('ana lookup', admin, '&limit=1&offset=1'), ok([second], 1, 1));
+    assert.deepEqual(await lookup('%_'), ok([first]));
+    assert.deepEqual(await lookup('alpha'), ok([first]));
+    assert.deepEqual(await lookup(document), ok([]));
+    const denied = { status: 403, body: { error: { code: 'FORBIDDEN', message: 'Admin role required' } } };
+    assert.deepEqual(await lookup('lookup', teacher), denied);
+    assert.deepEqual(await lookup('lookup', author), denied);
+    const filtered = await request('GET', `${endpoint}?patient_id=${first.patient_id}`, admin);
+    assert.equal(filtered.status, 200);
+    assert.deepEqual(filtered.body.items.map(item => item.patient_id), [first.patient_id, first.patient_id]);
+
+    const { rowCount } = await pool.query("UPDATE users SET role = 'teacher' WHERE id = $1", [f.admin.id]);
+    assert.equal(rowCount, 1);
+    assert.deepEqual(await lookup('lookup'), {
+      status: 401, body: { error: { code: 'UNAUTHORIZED', message: 'Invalid or missing token' } },
+    });
+  });
+
 test('Hygiene and Preventive draft policies round-trip through the real public API on the verified disposable target',
   { skip: !selected, timeout: 120000 }, async () => {
     const f = await fixture();

@@ -36,6 +36,7 @@ A draft is one encounter for one patient in one enabled subject and group. Each 
 | --- | --- | --- |
 | `POST /hygiene-preventive-drafts` | `hygiene-preventive-drafts:write` | `estudiante` (author) |
 | `GET /hygiene-preventive-drafts` | `hygiene-preventive-drafts:read` | `admin`, `teacher`, `estudiante` |
+| `GET /hygiene-preventive-drafts/patient-options` | `hygiene-preventive-drafts:read` | `admin` only |
 | `GET /hygiene-preventive-drafts/:id` | `hygiene-preventive-drafts:read` | `admin`, `teacher`, `estudiante` |
 | `PATCH /hygiene-preventive-drafts/:id` | `hygiene-preventive-drafts:write` | `estudiante` (author) |
 | `GET /hygiene-preventive-subjects/mine` | `hygiene-preventive-drafts:read` | `estudiante`, `teacher` |
@@ -45,6 +46,24 @@ A draft is one encounter for one patient in one enabled subject and group. Each 
 - `PATCH` body: `expected_version` (mandatory positive BIGINT decimal string) and `content` (full replacement, not a merge). A stale version returns 409 `CONFLICT` with `draft version changed; reload before saving`.
 - Reads return `content` with server-computed index totals and plaque results (see below). Provenance fields (`author_id`, `origin_student_habilitation_id`, `origin_subject_id`, `origin_group_id`, `clinical_record_id`, `created_at`) cannot be sent; they are fixed at creation.
 - Unknown IDs and drafts the caller cannot see or edit return the same 404 `hygiene preventive draft was not found`.
+
+### Patient lookup for the administrative list
+
+`GET /hygiene-preventive-drafts/patient-options?q=ana` searches for a literal,
+case-insensitive substring of the patient's given names and surnames. Only
+patients with at least one Hygiene II draft appear, once per patient. The query
+is independent of the list's subject and academic-group filters.
+
+- `q` is required, trimmed, and limited to 100 characters. Blank or NUL-containing
+  values, repeated parameters, or unknown parameters return `400`.
+- `limit` is 1–100 (default 20); `offset` is 0–10,000 (default 0).
+- The response is `{ "items": [{ "patient_id": "<uuid>", "nombres": "Ana", "apellidos": "Gómez" }], "limit": 20, "offset": 0 }`,
+  ordered by surnames, given names, then ID, with `Cache-Control: no-store`.
+  Show only `nombres` and `apellidos`; send `patient_id` to the existing draft
+  list as its filter. The lookup never searches or returns identity documents.
+- Authentication is required. A non-admin selected role or missing draft-read
+  grant gets `403`. The account must still hold its admin role: a stale admin
+  token for an account that lost the role gets `401`.
 
 ### Visibility and access
 

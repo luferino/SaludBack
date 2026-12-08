@@ -21,14 +21,14 @@ const row = (content = {}) => ({ id: '1', clinical_record_id: '10', patient_id: 
   origin_group_id: group, content, status: 'draft', version: '1',
   created_at: '2026-11-18T10:00:00.000Z', updated_at: '2026-11-18T10:00:00.000Z' });
 
-async function serve(repository, run) {
+async function serve(repository, run, liveRoles = { async isValidActiveRole() { return true; } }) {
   const app = express(); app.use(express.json());
   app.use((req, _res, next) => {
     if (req.headers['x-role']) req.auth = { userId: user, role: req.headers['x-role'],
       permissions: String(req.headers['x-permissions'] ?? '').split(',') };
     next();
   });
-  app.use('/hygiene-preventive-drafts', createHygienePreventiveDraftRouter({ repository }));
+  app.use('/hygiene-preventive-drafts', createHygienePreventiveDraftRouter({ repository, liveRoles }));
   app.use(errorHandler);
   const server = createServer(app);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -48,6 +48,75 @@ async function assertRejected(base, body, message, calls) {
 const countingRepository = (calls, extra = {}) => ({
   async create() { calls.count++; }, async get() { calls.count++; },
   async list() { calls.count++; }, async edit() { calls.count++; }, ...extra,
+});
+
+test('Hygiene lookup gives the admin only named filter options with bounded pagination', async () => {
+  const items = [{ patient_id: patient, nombres: 'Ana María', apellidos: 'Gómez' }];
+  const searches = [];
+  await serve({ async searchPatientOptions(query) { searches.push(query); return items; } }, async base => {
+    const response = await fetch(`${base}/patient-options?q=%20Ana%20G%C3%B3mez%20&limit=10&offset=2`,
+      { headers: { ...headers, 'x-role': 'admin' } });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), { items, limit: 10, offset: 2 });
+  });
+  assert.deepEqual(searches, [{ q: 'Ana Gómez', limit: 10, offset: 2 }]);
+});
+
+test('Hygiene lookup rejects wrong roles, missing grant and invalid search before any repository call', async () => {
+  const calls = { count: 0 };
+  await serve(countingRepository(calls, { async searchPatientOptions() { calls.count++; } }), async base => {
+    const admin = { ...headers, 'x-role': 'admin' };
+    for (const [query, requestHeaders, status, code, message] of [
+      ['?q=Ana', {}, 401, 'UNAUTHORIZED', 'Authentication required'],
+      ...['teacher', 'estudiante'].map(role => ['?q=Ana', { ...headers, 'x-role': role }, 403, 'FORBIDDEN', 'Admin role required']),
+      ['?q=Ana', { ...admin, 'x-permissions': 'patients:read' }, 403, 'FORBIDDEN', "Permission 'hygiene-preventive-drafts:read' required"],
+      ['', admin, 400, 'BAD_REQUEST', 'q is required'],
+      ['?q=%20', admin, 400, 'BAD_REQUEST', 'q is required'],
+      ['?q=A%00na', admin, 400, 'BAD_REQUEST', 'q must not contain NUL'],
+      ['?q=A&q=B', admin, 400, 'BAD_REQUEST', 'query parameter must not be repeated: q'],
+      [`?q=${'a'.repeat(101)}`, admin, 400, 'BAD_REQUEST', 'q must be at most 100 characters'],
+      ['?q=Ana&limit=101', admin, 400, 'BAD_REQUEST', 'limit must be an integer between 1 and 100'],
+      ['?q=Ana&offset=10001', admin, 400, 'BAD_REQUEST', 'offset must be an integer between 0 and 10000'],
+    ]) {
+      const response = await fetch(`${base}/patient-options${query}`, { headers: requestHeaders });
+      assert.equal(response.status, status);
+      assert.deepEqual(await response.json(), { error: { code, message } });
+    }
+  });
+  assert.equal(calls.count, 0);
+});
+
+test('Hygiene lookup stops accepting an otherwise valid admin token once the account loses its role', async () => {
+  let active = true;
+  const membershipChecks = [];
+  const calls = { count: 0 };
+  await serve(countingRepository(calls, { async searchPatientOptions() { calls.count++; return []; } }), async base => {
+    const get = () => fetch(`${base}/patient-options?q=Ana`, { headers: { ...headers, 'x-role': 'admin' } });
+    const allowed = await get();
+    assert.equal(allowed.status, 200);
+    assert.deepEqual(await allowed.json(), { items: [], limit: 20, offset: 0 });
+    active = false;
+    const rejected = await get();
+    assert.equal(rejected.status, 401);
+    assert.deepEqual(await rejected.json(), { error: { code: 'UNAUTHORIZED', message: 'Invalid or missing token' } });
+  }, { async isValidActiveRole(...args) { membershipChecks.push(args); return active; } });
+  assert.deepEqual(membershipChecks, [[user, 'admin'], [user, 'admin']]);
+  assert.equal(calls.count, 1);
+});
+
+test('Hygiene lookup binds literal names and only projects patients associated to Hygiene drafts', async () => {
+  const statements = [];
+  const pool = { async query(sql, params) { statements.push({ sql, params }); return { rows: [] }; } };
+  const repository = new PgHygienePreventiveDraftRepository({}, pool);
+  assert.deepEqual(await repository.searchPatientOptions({ q: '%_\\', limit: 20, offset: 0 }), []);
+  assert.equal(statements.length, 1);
+  const [{ sql, params }] = statements;
+  assert.deepEqual(params, ['%_\\', 20, 0]);
+  assert.match(sql, /SELECT p\.id AS patient_id, p\.nombres, p\.apellidos FROM patients p/);
+  assert.match(sql, /strpos\(lower\(concat_ws\(' ', p\.nombres, p\.apellidos\)\), lower\(\$1\)\) > 0/);
+  assert.match(sql, /EXISTS \(SELECT 1 FROM hygiene_preventive_drafts e WHERE e\.patient_id = p\.id\)/);
+  assert.match(sql, /ORDER BY p\.apellidos, p\.nombres, p\.id LIMIT \$2 OFFSET \$3/);
 });
 
 const FDI_PERMANENT = [...[1, 2, 3, 4].flatMap(q => Array.from({ length: 8 }, (_, i) => `${q}${i + 1}`))];

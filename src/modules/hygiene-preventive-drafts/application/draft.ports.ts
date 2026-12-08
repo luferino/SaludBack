@@ -22,7 +22,10 @@ export interface ConsentDeclarationRow {
   declared_by: string; declared_at: Date | string;
 }
 export interface ConsentHistoryRow { current_declaration_id: string | null; declarations: ConsentDeclarationRow[] }
+export interface PatientOption { patient_id: string; nombres: string; apellidos: string }
+export interface PatientOptionSearch { q: string; limit: number; offset: number }
 export interface DraftRepositoryPort {
+  searchPatientOptions(query: PatientOptionSearch): Promise<PatientOption[]>;
   create(input: DraftInput, actor: DraftActor): Promise<DraftRow>;
   get(id: string, actor: DraftActor): Promise<DraftRow>;
   list(filter: DraftFilter, actor: DraftActor): Promise<DraftRow[]>;

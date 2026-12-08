@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import type { Queryable, UnitOfWorkPort } from '../../shared/application/unit-of-work.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../shared/domain/errors.js';
-import type { ConsentDeclarationRow, ConsentHistoryRow, ConsentInput, DraftActor, DraftFilter, DraftInput, DraftRepositoryPort, DraftRow, ProcedureInput, ProcedureRow } from '../application/draft.ports.js';
+import type { ConsentDeclarationRow, ConsentHistoryRow, ConsentInput, DraftActor, DraftFilter, DraftInput, DraftRepositoryPort, DraftRow, PatientOption, PatientOptionSearch, ProcedureInput, ProcedureRow } from '../application/draft.ports.js';
 import type { DraftContent } from '../domain/content.js';
 
 const COLUMNS = `e.id::text, e.clinical_record_id::text, e.patient_id, e.author_id,
@@ -116,6 +116,17 @@ export class PgHygienePreventiveDraftRepository implements DraftRepositoryPort {
     );
     if (!result.rows.length) throw new NotFoundError(NOT_FOUND);
     return result.rows[0];
+  }
+
+  async searchPatientOptions({ q, limit, offset }: PatientOptionSearch): Promise<PatientOption[]> {
+    const result = await this.pool.query<PatientOption>(
+      `SELECT p.id AS patient_id, p.nombres, p.apellidos FROM patients p
+       WHERE strpos(lower(concat_ws(' ', p.nombres, p.apellidos)), lower($1)) > 0
+         AND EXISTS (SELECT 1 FROM hygiene_preventive_drafts e WHERE e.patient_id = p.id)
+       ORDER BY p.apellidos, p.nombres, p.id LIMIT $2 OFFSET $3`,
+      [q, limit, offset],
+    );
+    return result.rows;
   }
 
   async list(filter: DraftFilter, actor: DraftActor): Promise<DraftRow[]> {

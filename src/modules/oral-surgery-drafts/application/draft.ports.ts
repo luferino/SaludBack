@@ -57,6 +57,8 @@ export interface DraftRepositoryPort {
   authorizationHistory(id: string, actor: DraftActor): Promise<AuthorizationHistory>;
   declareConsent(id: string, version: string, actor: DraftActor): Promise<ConsentDeclaration>;
   consentHistory(id: string, actor: DraftActor): Promise<ConsentHistory>;
+  saveConsentAttachment(id: string, declarationId: string, pdf: Buffer, actor: DraftActor): Promise<void>;
+  getConsentAttachment(id: string, declarationId: string, actor: DraftActor): Promise<Buffer>;
   create(input: DraftInput, actor: DraftActor): Promise<DraftRow>;
   get(id: string, actor: DraftActor): Promise<DraftRow>;
   list(filter: DraftFilter, actor: DraftActor): Promise<DraftRow[]>;

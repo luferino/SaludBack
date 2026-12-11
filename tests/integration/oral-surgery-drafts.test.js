@@ -149,6 +149,11 @@ test('Oral Surgery draft policies round-trip through the real public API on the 
     assert.equal((await list(admin)).body.items.length, 2);
   });
 
+const consentPdf = Buffer.from('%PDF-1.7\n% synthetic fixture, no personal data\n%%EOF\n');
+const uploadConsentPdf = (path, token) => fetch(`${base}${path}`, { method: 'POST',
+  headers: { authorization: `Bearer ${token}`, 'content-type': 'application/pdf' },
+  body: consentPdf, signal: AbortSignal.timeout(9000) });
+
 test('S2/S3/S5: signed-paper declarations preserve history and require renewal after any treatment-plan change',
   { skip: !selected, timeout: 120000 }, async () => {
     const f = await fixture();
@@ -199,6 +204,10 @@ test('S2/S3/S5: signed-paper declarations preserve history and require renewal a
     let state = await history(author);
     assert.equal(state.body.current_declaration_id, null); assert.equal(state.body.plan_revision, '2');
     assert.deepEqual(state.body.declarations, [declared.body]);
+    const obsoleteAttachment = await uploadConsentPdf(`${draft}/consent/${declared.body.id}/attachment`, author);
+    assert.equal(obsoleteAttachment.status, 409);
+    assert.deepEqual(await obsoleteAttachment.json(), { error: { code: 'CONFLICT', message: 'consent declaration is not for the current plan' } });
+    assert.deepEqual(await history(author), state);
     assert.equal((await save('3', { treatment_plan: { procedure: 'Plan A' } })).status, 200);
     state = await history(author);
     assert.equal(state.body.current_declaration_id, null); assert.equal(state.body.plan_revision, '3');
@@ -255,6 +264,30 @@ test('S1/S2/S3: operative report saves are versioned, visibility follows origin,
     const created = await request('POST', reportUrl, author, { expected_draft_version: '1', content: {} });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     assert.equal(created.body.status, 'draft'); assert.equal(created.body.version, '1');
+    const attachmentUrl = `${url}/consent/${consent.body.id}/attachment`;
+    const readAttachment = token => fetch(`${base}${attachmentUrl}`, {
+      headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(9000) });
+    const baselineConsent = await request('GET', `${url}/consent`, author);
+    const uploaded = await uploadConsentPdf(attachmentUrl, author);
+    assert.equal(uploaded.status, 201); assert.equal(await uploaded.text(), '');
+    assert.deepEqual(await request('GET', `${url}/consent`, author), baselineConsent);
+    for (const token of [author, teacher]) {
+      const downloaded = await readAttachment(token);
+      assert.equal(downloaded.status, 200);
+      assert.equal(downloaded.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), consentPdf);
+    }
+    for (const token of [outsider, otherStudent]) {
+      const denied = await readAttachment(token);
+      assert.equal(denied.status, 404);
+      assert.deepEqual(await denied.json(), { error: { code: 'NOT_FOUND', message: 'consent attachment was not found' } });
+    }
+    const deniedAdmin = await readAttachment(admin);
+    assert.equal(deniedAdmin.status, 403);
+    assert.deepEqual(await deniedAdmin.json(), { error: { code: 'FORBIDDEN', message: 'clinical consent attachment access required' } });
+    const duplicateAttachment = await uploadConsentPdf(attachmentUrl, author);
+    assert.equal(duplicateAttachment.status, 409);
+    assert.deepEqual(await duplicateAttachment.json(), { error: { code: 'CONFLICT', message: 'consent attachment already exists' } });
     assert.equal((await request('GET', reportUrl, otherStudent)).status, 404);
     assert.deepEqual((await request('GET', reportUrl, admin)).body.content, {});
     assert.equal((await save('9', '1', content)).status, 409);
@@ -300,6 +333,9 @@ test('S1/S2/S3: operative report saves are versioned, visibility follows origin,
     assert.ok(Number.isFinite(Date.parse(closed.body.closed_at)));
     assert.equal((await save('4', '2', content)).status, 409);
     const immutable = { status: 409, body: { error: { code: 'CONFLICT', message: 'closed oral surgery encounter is immutable' } } };
+    const closedAttachment = await uploadConsentPdf(attachmentUrl, author);
+    assert.equal(closedAttachment.status, 409);
+    assert.deepEqual(await closedAttachment.json(), immutable.body);
     assert.deepEqual(await request('PATCH', url, author, {
       expected_version: '2', content: { treatment_plan: { procedure: 'Changed' } },
     }), immutable);

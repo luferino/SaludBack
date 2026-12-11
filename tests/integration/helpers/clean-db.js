@@ -152,7 +152,7 @@ const receptionAvailabilityPermissionSeedSql = receptionAvailabilityPermissionMi
 if (!receptionAvailabilityPermissionSeedSql) throw new Error('Reception availability permission seed is missing from migration 047');
 
 export async function cleanDb(pool) {
-  await pool.query('TRUNCATE kinesiology_evolution_correction_requests, kinesiology_evolution_validation_reviews, kinesiology_evolution_submissions, kinesiology_evaluation_correction_requests, kinesiology_evaluation_validation_reviews, kinesiology_evaluation_amendment_links, kinesiology_evaluation_submission_studies, kinesiology_evaluation_submissions, kinesiology_consent_attestations, kinesiology_evolution_amendment_links, kinesiology_evolutions, kinesiology_evaluations, oral_surgery_practical_evaluations, oral_surgery_operative_reports, oral_surgery_authorizations, oral_surgery_consent_declarations');
+  await pool.query('TRUNCATE kinesiology_evolution_correction_requests, kinesiology_evolution_validation_reviews, kinesiology_evolution_submissions, kinesiology_evaluation_correction_requests, kinesiology_evaluation_validation_reviews, kinesiology_evaluation_amendment_links, kinesiology_evaluation_submission_studies, kinesiology_evaluation_submissions, kinesiology_consent_attestations, kinesiology_evolution_amendment_links, kinesiology_evolutions, kinesiology_evaluations, oral_surgery_practical_evaluations, oral_surgery_operative_reports, oral_surgery_authorizations, oral_surgery_consent_declarations, oral_surgery_consent_attachments');
   await pool.query('DELETE FROM oral_surgery_drafts');
   await pool.query('TRUNCATE hygiene_preventive_procedures');
   await pool.query('TRUNCATE hygiene_preventive_consent_declarations');

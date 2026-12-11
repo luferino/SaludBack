@@ -1,7 +1,7 @@
-import { Router } from 'express';
+import { raw, Router } from 'express';
 import type { Request } from 'express';
 import { PermissionGuard } from '../../shared/application/guard.js';
-import { BadRequestError, ForbiddenError, UnauthorizedError } from '../../shared/domain/errors.js';
+import { AppError, BadRequestError, ForbiddenError, UnauthorizedError } from '../../shared/domain/errors.js';
 import type { AuthenticatedRequest } from '../../shared/application/authenticated-request.js';
 import { defaultGetActor } from '../../shared/infrastructure/default-get-actor.js';
 import { isCanonicalUuid } from '../../subject-groups/application/create-subject-group.usecase.js';
@@ -12,6 +12,17 @@ import { validateOperativeContent } from '../domain/operative-content.js';
 import { validateCorrectionReason, validatePracticalItems } from '../domain/practical-evaluation.js';
 
 const MAX_BIGINT = 9223372036854775807n;
+const ATTACHMENT_PATH = '/:id/consent/:declarationId/attachment';
+const PDF_TYPE = 'application/pdf';
+const parsePdfBody = raw({ type: PDF_TYPE, limit: 5 * 1024 * 1024, inflate: false });
+
+function consentPdf(value: unknown): Buffer {
+  if (!Buffer.isBuffer(value) || !/^%PDF-(1\.[0-7]|2\.0)[\r\n]/.test(value.subarray(0, 12).toString('latin1'))
+      || !/%%EOF\s*$/.test(value.subarray(-1024).toString('latin1'))) {
+    throw new BadRequestError('a PDF file is required');
+  }
+  return value;
+}
 function decimal(value: unknown, name: string): string {
   if (typeof value !== 'string' || !/^[1-9]\d{0,18}$/.test(value) || BigInt(value) > MAX_BIGINT) {
     throw new BadRequestError(`${name} must be a positive BIGINT decimal string`);
@@ -145,6 +156,24 @@ export function createOralSurgeryDraftRouter({ repository }: { repository: Draft
   router.get('/:id/consent', async (req, res) => {
     const who = await actor(req, false);
     res.json(await repository.consentHistory(decimal(req.params.id, 'draft id'), who));
+  });
+  router.post(ATTACHMENT_PATH, async (req, res, next) => {
+    res.locals.attachmentActor = await actor(req, true);
+    if (!req.is(PDF_TYPE)) throw new AppError(415, 'Content-Type must be application/pdf', 'HTTP_415');
+    next();
+  }, parsePdfBody, async (req, res) => {
+    await repository.saveConsentAttachment(decimal(req.params.id, 'draft id'),
+      decimal(req.params.declarationId, 'consent declaration id'), consentPdf(req.body), res.locals.attachmentActor);
+    res.status(201).end();
+  });
+  router.get(ATTACHMENT_PATH, async (req, res) => {
+    const who = await actor(req, false);
+    if (who.role === 'admin') throw new ForbiddenError('clinical consent attachment access required');
+    const pdf = await repository.getConsentAttachment(decimal(req.params.id, 'draft id'),
+      decimal(req.params.declarationId, 'consent declaration id'), who);
+    res.set({ 'Cache-Control': 'no-store', 'Content-Type': PDF_TYPE,
+      'Content-Disposition': 'attachment; filename="signed-consent.pdf"', 'X-Content-Type-Options': 'nosniff' });
+    res.end(pdf);
   });
   router.post('/', async (req, res) => {
     const who = await actor(req, true);

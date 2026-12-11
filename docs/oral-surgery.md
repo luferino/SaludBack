@@ -115,7 +115,7 @@ Every section and field is optional, so incomplete drafts can be saved. Unknown 
 
 ## Signed paper consent
 
-The student author attests that signed paper consent exists. This is **not a patient electronic signature** and no document is uploaded.
+The student author attests that signed paper consent exists. This is **not a patient electronic signature**. The declaration itself does not upload a document; the separate PDF copy is optional.
 
 ```http
 POST /oral-surgery-drafts/1/consent
@@ -132,6 +132,32 @@ Content-Type: application/json
 - Unrelated clinical edits preserve the declaration's applicability. Any change to the stored `treatment_plan` section (including clearing it) requires a new declaration. Changing back to the previous plan does not reactivate old consent.
 - Previous declarations remain in history. There is no update/delete route. Unknown or inaccessible drafts return the same 404 as draft reads.
 - Migration 042 adds the declaration history and monotonic plan revision. Existing draft responses and PATCH behavior are unchanged.
+
+### Optional PDF copy — synthetic files only
+
+Use `POST /oral-surgery-drafts/:id/consent/:declarationId/attachment` with a raw
+`application/pdf` body (up to 5 MiB). Not multipart or JSON. A successful upload
+returns `201` with no body. Only the current student author with the existing
+write grant, active origin habilitation, and patient assignment can upload. The
+encounter must remain open and the declaration must belong to its current plan.
+A duplicate copy, superseded plan, or closed encounter returns `409`. Unsupported
+media returns `415`; invalid PDF markers return `400`; oversized body returns
+`413`. These checks validate the transport and PDF markers, not document safety
+or contents.
+
+`GET` on the same path downloads the copy as `signed-consent.pdf` with no caching.
+The active student author or teacher of the origin context needs the existing
+read grant and live access; the administrator role alone cannot read the copy.
+An absent or row-inaccessible copy returns `404`. An already-uploaded copy stays
+bound to its original declaration after plan edits or closure. The endpoint does
+not expose patient filenames, edit or replace files, or change the declaration,
+teacher verification, or authorization rules.
+
+Migration `075_create_oral_surgery_consent_attachments.sql` stores bytes and
+upload audit fields in a separate row keyed by the declaration. **Do not process
+real documents until the institutional retention and removal policy is set.**
+This delivery does not define that policy, deploy the endpoint, or backfill closed
+cases.
 
 ## Instructor authorization
 
@@ -272,7 +298,7 @@ Content-Type: application/json
 
 ## Scope
 
-Medical evaluation, clinical examination, treatment-plan drafts, signed-paper consent declarations, version-bound instructor authorization, operative reports, teacher closure and the practical evaluation (with audited corrections) are included in the backend API. Attachments, patient electronic signatures, shared critical-antecedent aggregation and any frontend are not included.
+Medical evaluation, clinical examination, treatment-plan drafts, signed-paper consent declarations, version-bound instructor authorization, operative reports, teacher closure and the practical evaluation (with audited corrections) are included in the backend API. The optional PDF attachment is for synthetic validation only. Patient electronic signatures, shared critical-antecedent aggregation and frontend are not included.
 
 ## Verification
 

@@ -10,9 +10,13 @@ import { createPatientAssignmentOptionsRouter } from '../../modules/patient-assi
 import { createKinesiologyEvaluationRouter } from '../../modules/kinesiology-evaluations/index.js';
 import { createKinesiologyEvolutionRouter } from '../../modules/kinesiology-evolutions/index.js';
 import { authenticate } from '../../modules/auth/infrastructure/middleware/authenticate.js';
+import { createOdontologyPatientHistoryRouter } from '../../modules/odontology-patient-history/history.routes.js';
 
 export function mountClinicalRoutes(app: Express, dependencies: AppDependencies['clinical']): void {
   const { assignmentRepository, availabilityRepository, assignmentOptionsRepository, evaluationRepository, evolutionRepository, tokenService, matrixReader, roleGrantRepository } = dependencies;
+
+  app.use('/odontology-patient-history', authenticate(tokenService, matrixReader, roleGrantRepository),
+    createOdontologyPatientHistoryRouter(dependencies.odontologyHistoryDb));
 
   app.use('/oral-surgery-drafts', authenticate(tokenService, matrixReader, roleGrantRepository),
     createOralSurgeryDraftRouter({ service: dependencies.oralSurgeryDraftService }));

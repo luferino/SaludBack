@@ -95,6 +95,30 @@ async function openReportWithVisit(f) {
   return { draftId: draft.body.id, draftUrl, attendanceId: visit.body.id };
 }
 
+test('patient history excludes open reports and shows discharge without duplicating the closed report',
+  { skip: !selected, timeout: 120000 }, async () => {
+    const f = await fixture();
+    const { draftId, draftUrl } = await openReportWithVisit(f);
+    const url = `/odontology-patient-history/${f.patient}`;
+    assert.deepEqual(await request('GET', url, f.tokens.student), { status: 200, body: { items: [] } });
+    const before = await observe(f, draftUrl);
+    const reportUrl = `${draftUrl}/treatment-report`;
+    const close = await request('POST', `${reportUrl}/close`, f.tokens.teacher, {
+      expected_draft_version: before.draftVersion, expected_version: before.reportVersion,
+    });
+    assert.equal(close.status, 200, JSON.stringify(close.body));
+    const item = { kind: 'endodontics', id: draftId, draft_id: draftId,
+      status: 'closed', finalized_at: close.body.closed_at };
+    assert.deepEqual(await request('GET', url, f.tokens.student), { status: 200, body: { items: [item] } });
+    const discharge = await request('POST', `${reportUrl}/discharge`, f.tokens.teacher, { discharge_date: '2026-03-10' });
+    assert.equal(discharge.status, 201, JSON.stringify(discharge.body));
+    assert.deepEqual(await request('GET', url, f.tokens.student), {
+      status: 200, body: { items: [{ ...item, status: 'discharged' }] },
+    });
+    assert.deepEqual(await request('GET', `/odontology-patient-history/${randomUUID()}`, f.tokens.admin),
+      { status: 200, body: { items: [] } });
+  });
+
 // Version and listing state read only through public GETs (admin reads are global).
 async function observe(f, draftUrl) {
   const draft = await request('GET', draftUrl, f.tokens.admin);

@@ -266,6 +266,13 @@ test('S5: the teacher of the draft context approves a pending procedure entry; a
     assert.equal(added.status, 201, JSON.stringify(added.body));
     const entry = `${procedures}/${added.body.id}`;
     const approval = `${entry}/approval`;
+    const historyUrl = `/odontology-patient-history/${f.patient}`;
+    const firstPage = `${historyUrl}?limit=50&offset=0`;
+    for (const token of [author, teacher]) {
+      assert.deepEqual(await request('GET', firstPage, token), { status: 200, body: { items: [] } });
+    }
+    const anonymous = await fetch(`${base}${firstPage}`, { signal: AbortSignal.timeout(9000) });
+    assert.equal(anonymous.status, 401);
     // Students and admins never approve, even when the approve permission is present in the request.
     assert.deepEqual(await request('POST', approval, author, { expected_version: '1' }), permissionDenied);
     assert.deepEqual(await request('POST', approval, admin, { expected_version: '1' }), permissionDenied);
@@ -298,6 +305,20 @@ test('S5: the teacher of the draft context approves a pending procedure entry; a
     const secondApproved = await request('POST', `${procedures}/${second.body.id}/approval`, teacher, { expected_version: '1' });
     assert.equal(secondApproved.status, 200, JSON.stringify(secondApproved.body));
     assert.equal(secondApproved.body.status, 'approved');
+    const historyItem = item => ({ kind: 'hygiene_procedure', id: item.id, draft_id: draft.body.id,
+      status: 'approved', finalized_at: item.approved_at });
+    const summary = [historyItem(secondApproved.body), historyItem(approved.body)];
+    for (const token of [author, teacher]) {
+      const page = await request('GET', firstPage, token);
+      assert.deepEqual(page, { status: 200, body: { items: summary } });
+      for (const item of page.body.items) {
+        assert.match(item.id, /^[1-9]\d*$/);
+        assert.match(item.draft_id, /^[1-9]\d*$/);
+      }
+    }
+    assert.deepEqual(await request('GET', `${historyUrl}?limit=1&offset=1`, teacher),
+      { status: 200, body: { items: [summary[1]] } });
+    assert.deepEqual(await request('GET', historyUrl, otherTeacher), { status: 200, body: { items: [] } });
     assert.equal((await request('GET', `${endpoint}/${draft.body.id}`, author)).body.version, '1');
   });
 

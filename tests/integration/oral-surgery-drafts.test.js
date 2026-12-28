@@ -264,6 +264,8 @@ test('S1/S2/S3: operative report saves are versioned, visibility follows origin,
     const created = await request('POST', reportUrl, author, { expected_draft_version: '1', content: {} });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     assert.equal(created.body.status, 'draft'); assert.equal(created.body.version, '1');
+    const patientHistory = `/odontology-patient-history/${f.patient}`;
+    assert.deepEqual(await request('GET', patientHistory, author), { status: 200, body: { items: [] } });
     const attachmentUrl = `${url}/consent/${consent.body.id}/attachment`;
     const readAttachment = token => fetch(`${base}${attachmentUrl}`, {
       headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(9000) });
@@ -331,6 +333,14 @@ test('S1/S2/S3: operative report saves are versioned, visibility follows origin,
     assert.equal(closed.status, 200, JSON.stringify(closed.body));
     assert.equal(closed.body.status, 'closed'); assert.equal(closed.body.closed_by, f.teacher.id);
     assert.ok(Number.isFinite(Date.parse(closed.body.closed_at)));
+    const historyItem = { kind: 'oral_surgery', id: encounter.body.id, draft_id: encounter.body.id,
+      status: 'closed', finalized_at: closed.body.closed_at };
+    for (const token of [teacher, author, admin]) {
+      assert.deepEqual(await request('GET', patientHistory, token), { status: 200, body: { items: [historyItem] } });
+    }
+    for (const token of [outsider, otherStudent]) {
+      assert.deepEqual(await request('GET', patientHistory, token), { status: 200, body: { items: [] } });
+    }
     assert.equal((await save('4', '2', content)).status, 409);
     const immutable = { status: 409, body: { error: { code: 'CONFLICT', message: 'closed oral surgery encounter is immutable' } } };
     const closedAttachment = await uploadConsentPdf(attachmentUrl, author);

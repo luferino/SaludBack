@@ -690,6 +690,33 @@ references remain UUIDs. There is no record status, endpoint, clinical content,
 or immutable event-audit claim; nullable `created_`/`updated_` columns follow the
 existing actor-bookkeeping convention.
 
+### Odontology patient history
+
+`GET /odontology-patient-history/:patientId` returns a read-only timeline for a
+patient UUID. It includes only finalized clinical entries the caller can already
+read in the originating module. No new role, grant or migration is required.
+
+| `kind` | Included entry | `status` | `finalized_at` |
+| --- | --- | --- | --- |
+| `oral_surgery` | Closed operative report | `closed` | Report closure |
+| `endodontics` | Closed treatment report | `closed` or `discharged` if discharge was recorded | Report closure |
+| `hygiene_procedure` | Individual teacher-approved procedure | `approved` | Teacher approval |
+
+The response is `{ "items": [...] }`. Each item contains `kind`, `id`, `draft_id`,
+`status`, and the ISO timestamp `finalized_at`. IDs are decimal strings; `id` is
+the procedure ID for Hygiene II and otherwise the draft ID. Use `draft_id` to
+open the existing module detail with its usual authorization. Neither draft
+contents nor patient demographics are returned. Entries are ordered newest
+first, then by kind and descending numeric ID, with `limit` (1–100, default 50)
+and `offset` (0–2147483647, default 0).
+
+A verified `admin`, `teacher`, or `estudiante` needs at least one of the three
+existing draft-read grants. Each grant enables only its own module and leaves
+its row visibility rules in force. A valid UUID with no visible matching rows
+returns `200` with an empty list, even when the patient does not exist. Invalid
+input returns `400`; missing authentication returns `401`; an ineligible role
+or no module grant returns `403`.
+
 ### Clinical history delete guard (migration 053)
 
 Migration `053_guard_clinical_history_deletes.sql` makes the append-only clinical

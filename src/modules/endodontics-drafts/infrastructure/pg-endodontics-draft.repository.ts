@@ -28,7 +28,7 @@ function fingerprint({ patientId, subjectId, groupId, content }: DraftInput): st
  const request = canonical({ patientId: patientId.toLowerCase(), subjectId: subjectId.toLowerCase(), groupId: groupId.toLowerCase(), content });
  return createHash('sha256').update(JSON.stringify(request)).digest('hex');
 }
-const ACCESS = `($3 = 'admin' OR ($3 = 'estudiante' AND e.author_id = $2 AND EXISTS (
+export const ACCESS = `($3 = 'admin' OR ($3 = 'estudiante' AND e.author_id = $2 AND EXISTS (
  SELECT 1 FROM students s JOIN student_academic_habilitations h ON h.student_id=s.id
  JOIN patient_assignments a ON a.student_habilitation_id=h.id AND a.subject_id=h.subject_id
  WHERE s.user_id=$2 AND h.subject_id=e.origin_subject_id AND h.academic_group_id=e.origin_group_id

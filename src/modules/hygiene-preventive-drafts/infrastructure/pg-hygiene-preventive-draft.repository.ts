@@ -26,7 +26,7 @@ const PROCEDURE_FROM = `FROM hygiene_preventive_procedures p
   LEFT JOIN teachers t ON t.user_id = p.approved_by`;
 
 // Bound role prevents a secondary profile from broadening the selected role's access.
-const READ_ACCESS = `($3 = 'admin' OR ($3 = 'estudiante' AND e.author_id = $2 AND EXISTS (
+export const READ_ACCESS = `($3 = 'admin' OR ($3 = 'estudiante' AND e.author_id = $2 AND EXISTS (
   SELECT 1 FROM students s JOIN student_academic_habilitations sp ON sp.student_id = s.id
   JOIN patient_assignments a ON a.student_habilitation_id = sp.id AND a.subject_id = sp.subject_id
   WHERE s.user_id = $2 AND sp.subject_id = e.origin_subject_id

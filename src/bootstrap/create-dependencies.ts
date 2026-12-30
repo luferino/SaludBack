@@ -92,6 +92,7 @@ export function createDependencies(pool: Pool) {
       tokenService, matrixReader, roleGrantRepository,
     },
     clinical: {
+      odontologyHistoryDb: pool,
       oralSurgeryDraftRepository, oralSurgeryDraftService,
       hygienePreventiveDraftService: new HygienePreventiveDraftService(hygienePreventiveDraftRepository),
       endodonticsDraftService,

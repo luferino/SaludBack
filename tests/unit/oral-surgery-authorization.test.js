@@ -53,6 +53,26 @@ test('S3/S4: authorizing requires teacher role, separate permission and literal 
       const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ ...body, paper_consent_verified: value }) });
       assert.equal(response.status, 400); assert.equal((await response.json()).error.code, 'BAD_REQUEST');
     }
+    const allowlistFirst = await fetch(url, { method: 'POST', headers,
+      body: JSON.stringify({ ...body, paper_consent_verified: false, authorized_by: user }) });
+    assert.equal(allowlistFirst.status, 400);
+    assert.deepEqual(await allowlistFirst.json(), { error: { code: 'BAD_REQUEST',
+      message: 'allowed fields: expected_version, consent_declaration_id, paper_consent_verified' } });
+    const confirmationFirst = await fetch(url, { method: 'POST', headers,
+      body: JSON.stringify({ ...body, expected_version: '0', paper_consent_verified: false }) });
+    assert.equal(confirmationFirst.status, 400);
+    assert.deepEqual(await confirmationFirst.json(), { error: { code: 'BAD_REQUEST',
+      message: 'paper_consent_verified must be true to authorize surgery' } });
+    const draftIdBeforeVersion = await fetch(url.replace('/1/authorizations', '/bad/authorizations'), {
+      method: 'POST', headers, body: JSON.stringify({ ...body, expected_version: '0', consent_declaration_id: '0' }) });
+    assert.equal(draftIdBeforeVersion.status, 400);
+    assert.deepEqual(await draftIdBeforeVersion.json(), { error: { code: 'BAD_REQUEST',
+      message: 'draft id must be a positive BIGINT decimal string' } });
+    const versionBeforeDeclarationId = await fetch(url, { method: 'POST', headers,
+      body: JSON.stringify({ ...body, expected_version: '0', consent_declaration_id: '0' }) });
+    assert.equal(versionBeforeDeclarationId.status, 400);
+    assert.deepEqual(await versionBeforeDeclarationId.json(), { error: { code: 'BAD_REQUEST',
+      message: 'expected_version must be a positive BIGINT decimal string' } });
     for (const invalid of [{ ...body, expected_version: '0' }, { ...body, consent_declaration_id: 'bad' },
       { ...body, authorized_by: user }, { paper_consent_verified: true, expected_version: '1' }]) {
       const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(invalid) });

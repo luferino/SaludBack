@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 
 function sources(directory) {
@@ -42,6 +42,22 @@ test('all module domain and application layers depend inward', () => {
     }
   }
   assert.deepEqual(violations, []);
+});
+
+test('oral-surgery-drafts routes delegate clinical workflows to a transport-independent service', () => {
+  const root = 'src/modules/oral-surgery-drafts';
+  const route = readFileSync(`${root}/infrastructure/oral-surgery-draft.routes.ts`, 'utf8');
+  const servicePath = `${root}/application/draft.service.ts`;
+  assert.ok(existsSync(servicePath), 'application service must be explicit');
+  const service = readFileSync(servicePath, 'utf8');
+  assert.match(route, /application\/draft\.service\.js/);
+  assert.match(route, /application\.[A-Za-z]\w*\s*\(/, 'HTTP handlers must call the application service');
+  assert.doesNotMatch(route, /repository\.[A-Za-z]\w*\s*\(/);
+  assert.doesNotMatch(route, /\bvalidate(?:Content|OperativeContent|PracticalItems|CorrectionReason)\b/);
+  assert.doesNotMatch(service, /from\s+['"](?:express|\.\.\/infrastructure\/)/);
+  assert.match(service, /validateContent/);
+  assert.match(service, /validateOperativeContent/);
+  assert.match(service, /validatePracticalItems/);
 });
 
 for (const module of ['kinesiology-evaluations', 'kinesiology-evolutions', 'patient-assignments', 'assignment-report']) {

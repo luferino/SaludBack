@@ -56,6 +56,21 @@ test('S2/S3: consent requires explicit true, exact version and student write per
       const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ expected_version: '1', paper_signed }) });
       assert.equal(response.status, 400); assert.equal((await response.json()).error.code, 'BAD_REQUEST');
     }
+    const allowlistFirst = await fetch(url, { method: 'POST', headers,
+      body: JSON.stringify({ expected_version: '0', paper_signed: false, declared_by: user }) });
+    assert.equal(allowlistFirst.status, 400);
+    assert.deepEqual(await allowlistFirst.json(), { error: { code: 'BAD_REQUEST',
+      message: 'allowed fields: expected_version, paper_signed' } });
+    const confirmationFirst = await fetch(url, { method: 'POST', headers,
+      body: JSON.stringify({ expected_version: '0', paper_signed: false }) });
+    assert.equal(confirmationFirst.status, 400);
+    assert.deepEqual(await confirmationFirst.json(), { error: { code: 'BAD_REQUEST',
+      message: 'paper_signed must be true to attest signed paper consent' } });
+    const draftIdBeforeVersion = await fetch(url.replace('/1/consent', '/bad/consent'), { method: 'POST', headers,
+      body: JSON.stringify({ expected_version: '0', paper_signed: true }) });
+    assert.equal(draftIdBeforeVersion.status, 400);
+    assert.deepEqual(await draftIdBeforeVersion.json(), { error: { code: 'BAD_REQUEST',
+      message: 'draft id must be a positive BIGINT decimal string' } });
     for (const body of [{ paper_signed: true }, { expected_version: '0', paper_signed: true },
       { expected_version: '1', paper_signed: true, declared_by: user }]) {
       const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });

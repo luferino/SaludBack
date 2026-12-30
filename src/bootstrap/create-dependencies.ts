@@ -13,7 +13,7 @@ import { PgStudentRepository } from '../modules/students/infrastructure/reposito
 import { PgTeacherRepository } from '../modules/teachers/infrastructure/repositories/pg-teacher.repository.js';
 import { DraftService, PgOralSurgeryDraftRepository } from '../modules/oral-surgery-drafts/index.js';
 import { PgOralSurgerySubjectRepository } from '../modules/oral-surgery-subjects/index.js';
-import { PgHygienePreventiveDraftRepository } from '../modules/hygiene-preventive-drafts/index.js';
+import { HygienePreventiveDraftService, PgHygienePreventiveDraftRepository } from '../modules/hygiene-preventive-drafts/index.js';
 import { PgHygienePreventiveSubjectRepository } from '../modules/hygiene-preventive-subjects/index.js';
 import { PgEndodonticsSubjectRepository } from '../modules/endodontics-subjects/index.js';
 import { PgEndodonticsDraftRepository } from '../modules/endodontics-drafts/index.js';
@@ -91,7 +91,9 @@ export function createDependencies(pool: Pool) {
       tokenService, matrixReader, roleGrantRepository,
     },
     clinical: {
-      oralSurgeryDraftRepository, oralSurgeryDraftService, hygienePreventiveDraftRepository, endodonticsDraftRepository,
+      oralSurgeryDraftRepository, oralSurgeryDraftService,
+      hygienePreventiveDraftService: new HygienePreventiveDraftService(hygienePreventiveDraftRepository),
+      endodonticsDraftRepository,
       assignmentRepository: patientAssignmentRepository,
       assignmentReportService: new AssignmentReportService(new PgAssignmentReportRepository(pool)),
       availabilityRepository: patientAvailabilityRepository,

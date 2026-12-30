@@ -87,7 +87,7 @@ try {
   const { register } = await import('tsx/esm/api');
   register();
   const { default: pg } = await import('pg');
-  const { seed } = await import('./local-qa-hygiene-fixture.mjs');
+  const { seedPair } = await import('./local-qa-hygiene-fixture.mjs');
   stage = 'initdb';
   const dbPassword = secret();
   writeFileSync(pwFile, `${dbPassword}\n`, { flag: 'wx', mode: 0o600 });
@@ -174,8 +174,7 @@ try {
       });
     }
   } else {
-  const a = await seed(api, account.username, account.password);
-  const b = await seed(api, account.username, account.password);
+  const { a, b, privateLogin, route } = await seedPair(api, account, smoke);
   assert.notEqual(a.subject_id, b.subject_id);
   assert.notEqual(a.academic_group_id, b.academic_group_id);
   const login = await fetch(`${api}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(account), signal: AbortSignal.timeout(5000) });
@@ -194,8 +193,9 @@ try {
   if (smoke) {
     console.log('QA_SMOKE_OK drafts=2 public_filter_checks=5');
   } else {
-    writeFileSync(handoff, `Username: ${account.username}\nPassword: ${account.password}\n`, { flag: 'wx', mode: 0o600 });
+    writeFileSync(handoff, privateLogin(), { flag: 'wx', mode: 0o600 });
     console.log(`QA_READY api=${api} drafts=2 public_filter_checks=5 expires_minutes=24`);
+    console.log(`QA_HYGIENE_ROUTE ${route}`);
     console.log(`QA_LOCAL_LOGIN_FILE ${handoff}`);
     console.log(`QA_FINISH_MARKER ${finish}`);
     const until = Date.now() + 24 * 60 * 1000;

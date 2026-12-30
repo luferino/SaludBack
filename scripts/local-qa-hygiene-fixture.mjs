@@ -41,7 +41,19 @@ function requirePermissions(token, required, who) {
   }
 }
 
-export async function seed(baseArg, adminUser, adminPassword) {
+function positiveId(value) {
+  if (Number.isSafeInteger(value)) value = String(value);
+  if (typeof value !== 'string' || !/^[1-9]\d{0,18}$/.test(value) || BigInt(value) > 9223372036854775807n) {
+    throw new Error('Invalid Hygiene fixture id');
+  }
+  return value;
+}
+
+function isUuid(value) {
+  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
+export async function seed(baseArg, adminUser, adminPassword, captureOwner) {
   const target = new URL(baseArg);
   assert.match(target.origin, /^http:\/\/127\.0\.0\.1:[0-9]+$/);
   assert.equal(target.href, `${target.origin}/`);
@@ -148,8 +160,38 @@ export async function seed(baseArg, adminUser, adminPassword) {
   });
 
   await call(base, 'POST', '/hygiene-preventive-subjects', { token: adminToken, body: { subject_id: subject.id } });
-  const studentToken = (await call(base,'POST','/auth/login',{body:student})).token;
-  const context = {patient_id:patient.id,subject_id:subject.id,academic_group_id:group.id};
+  const studentToken = (await call(base, 'POST', '/auth/login', { body: student })).token;
+  const context = { patient_id: patient.id, subject_id: subject.id, academic_group_id: group.id };
   const draft = await call(base, 'POST', '/hygiene-preventive-drafts', { token: studentToken, body: context });
-  return { ...context, draftId: String(draft.id) };
+  // Draft and assignment share a habilitation, not an account id.
+  if (![patient.id, studentProfile.id, studentHabilitation.id, subject.id, group.id].every(isUuid) ||
+      studentHabilitation.student_id !== studentProfile.id || studentHabilitation.subject_id !== subject.id ||
+      studentHabilitation.academic_group_id !== group.id || assignment.student_habilitation_id !== studentHabilitation.id ||
+      assignment.patient_id !== patient.id || assignment.subject_id !== subject.id || assignment.academic_group_id !== group.id ||
+      draft.origin_student_habilitation_id !== studentHabilitation.id || draft.patient_id !== patient.id ||
+      draft.origin_subject_id !== subject.id || draft.origin_group_id !== group.id) {
+    throw new Error('Invalid Hygiene fixture context');
+  }
+  const draftId = positiveId(draft.id);
+  const assignmentId = positiveId(assignment.id);
+  captureOwner?.(student);
+  return { ...context, draftId, assignmentId, studentId: studentProfile.id };
+}
+
+export async function seedPair(api, admin, smoke) {
+  // Only retain the first login, in a closure excluded from serialized fixture data.
+  let privateLogin;
+  function captureOwner(student) {
+    privateLogin = () => `Username: ${admin.username}\nPassword: ${admin.password}\n\n` +
+      `Student (draft owner)\nUsername: ${student.username}\nPassword: ${student.password}\n`;
+  }
+  const a = await seed(api, admin.username, admin.password, smoke ? undefined : captureOwner);
+  const b = await seed(api, admin.username, admin.password);
+  if (smoke) return { a, b };
+
+  const query = new URLSearchParams({
+    assignment_id: a.assignmentId, list_limit: '25', list_offset: '0',
+    list_patient_id: a.patient_id, list_student_id: a.studentId,
+  });
+  return { a, b, privateLogin, route: `/hygiene-preventive-drafts/${a.draftId}?${query}` };
 }

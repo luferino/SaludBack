@@ -67,8 +67,9 @@ listing is added. Existing read grants and context/snapshot restrictions apply.
 
 ## Clinical module architecture
 
-`kinesiology-evaluations`, `kinesiology-evolutions` and `patient-assignments` follow the same inward dependency
-rule as the other layered modules:
+`kinesiology-evaluations`, `kinesiology-evolutions`, `patient-assignments` and
+`endodontics-drafts` follow the same inward dependency rule as the other layered
+modules:
 
 | Layer | Responsibility |
 | --- | --- |
@@ -91,7 +92,12 @@ policies inside the same transaction, at their existing lock positions. In
 particular, submission completeness is checked against the locked evaluation;
 assignment ended-state is not disclosed before source/destination authorization.
 The adapters still orchestrate those transaction-sensitive workflows; the services
-must not replace them with unlocked preflight checks. No HTTP contract, permission,
+must not replace them with unlocked preflight checks. Endodontics draft and treatment-report actions use an application service for
+clinical validation and repository delegation; route parsing, allowlists, actors,
+permissions and DTO serialization remain in Express. The compatibility router
+factory still accepts the repository-only form used by existing callers.
+
+No HTTP contract, permission,
 schema, lock ordering or transaction boundary changes are part of this extraction.
 
 Run the database-free architecture and focused regression checks directly (not

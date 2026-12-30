@@ -8,6 +8,7 @@ Seguí el recorrido desde la preparación de las cuentas hasta la atención y la
 | [2. Recepción](02-recepcion.md) | Recepción | Buscar, registrar o vincular pacientes y gestionar disponibilidad. |
 | [3. Asignación y atención](03-atencion.md) | Docentes y estudiantes; pasos de preparación para roles autorizados | Asignación y atención según el módulo clínico. |
 | [4. Historial](04-historial.md) | Recepción, Administración, docentes y estudiantes | Diferenciar disponibilidad operativa de registros clínicos según rol y contexto. |
+| [5. Guion de pruebas](05-guion-pruebas.md) | Quienes quieran practicar el recorrido completo | Probar con casos ficticios desde la llegada del paciente hasta el seguimiento en Kinesiología y Odontología. |
 
 ## El recorrido en una línea
 

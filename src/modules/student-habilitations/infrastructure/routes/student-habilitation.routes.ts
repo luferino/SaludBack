@@ -2,6 +2,8 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { ActivateStudentHabilitation } from '../../application/activate-student-habilitation.usecase.js';
 import { RevokeStudentHabilitation } from '../../application/revoke-student-habilitation.usecase.js';
+import { ForbiddenError } from '../../../shared/domain/errors.js';
+import { ListStudentHabilitationContexts } from '../../application/list-student-habilitation-contexts.usecase.js';
 import { ListStudentHabilitations } from '../../application/list-student-habilitations.usecase.js';
 import type { AuthenticatedRequest } from '../../../shared/application/authenticated-request.js';
 import type { StudentHabilitationRepositoryPort } from '../../application/student-habilitation.ports.js';
@@ -20,6 +22,30 @@ export function createStudentHabilitationRouter({ repository, guard = new Permis
   const activate = new ActivateStudentHabilitation(repository);
   const revoke = new RevokeStudentHabilitation(repository);
   const list = new ListStudentHabilitations(repository);
+  const contexts = new ListStudentHabilitationContexts(repository);
+
+  router.get('/contexts', async (req: Request, res: Response) => {
+    await guard.authorize(req);
+    await readGuard.authorize(req);
+    if ((req as AuthenticatedRequest).auth?.role !== 'teacher') {
+      throw new ForbiddenError('Teacher role required');
+    }
+    const { items, limit, offset } = await contexts.execute(await getActor(req), req.query);
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({
+      items: items.map(row => ({
+        subject_id: row.subject_id,
+        subject_name: row.subject_name,
+        academic_group_id: row.academic_group_id,
+        academic_group_name: row.academic_group_name,
+        academic_year: row.academic_year,
+        curriculum_semester: row.curriculum_semester,
+      })),
+      limit,
+      offset,
+    });
+  });
+
   router.get('/', async (req: Request, res: Response) => {
     await readGuard.authorize(req);
     const actor = await getActor(req);

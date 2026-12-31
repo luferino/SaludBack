@@ -1,7 +1,7 @@
 import type { Queryable, UnitOfWorkPort } from '../../../shared/application/unit-of-work.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../../shared/domain/errors.js';
 import { StudentHabilitation } from '../../domain/student-habilitation.entity.js';
-import type { StudentHabilitationRepositoryPort } from '../../application/student-habilitation.ports.js';
+import type { StudentHabilitationContext, StudentHabilitationRepositoryPort } from '../../application/student-habilitation.ports.js';
 
 interface PeriodRow {
   id: string;
@@ -24,6 +24,24 @@ const COLUMNS =
 
 export class PgStudentHabilitationRepository implements StudentHabilitationRepositoryPort {
   constructor(private readonly unitOfWork: UnitOfWorkPort, private readonly queryable?: Queryable) {}
+
+  async listContexts(actorId: string, limit: number, offset: number): Promise<StudentHabilitationContext[]> {
+    if (!this.queryable) throw new Error('a queryable is required to list student habilitation contexts');
+    const { rows } = await this.queryable.query<StudentHabilitationContext>(
+      `SELECT DISTINCT s.id AS subject_id, s.name AS subject_name,
+              ag.id AS academic_group_id, ag.name AS academic_group_name,
+              ag.academic_year, ag.curriculum_semester
+         FROM teachers t
+         JOIN teacher_academic_habilitations th ON th.teacher_id = t.id
+         JOIN subjects s ON s.id = th.subject_id
+         JOIN academic_groups ag ON ag.id = th.academic_group_id
+        WHERE t.user_id = $1 AND th.revoked_at IS NULL
+        ORDER BY s.name ASC, s.id ASC, ag.name ASC, ag.id ASC
+        LIMIT $2 OFFSET $3`,
+      [actorId, limit, offset],
+    );
+    return rows;
+  }
 
   async list(input: { studentId?: string; subjectId?: string; academicGroupId?: string; status?: 'active' | 'revoked'; limit: number; offset: number; actorId: string | null; isAdmin: boolean }) {
     const queryable = this.queryable;

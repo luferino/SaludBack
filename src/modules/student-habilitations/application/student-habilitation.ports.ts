@@ -22,7 +22,17 @@ export interface StudentHabilitationListing {
   revokedAt: Date | string | null;
 }
 
+export interface StudentHabilitationContext {
+  subject_id: string;
+  subject_name: string;
+  academic_group_id: string;
+  academic_group_name: string;
+  academic_year: number;
+  curriculum_semester: number;
+}
+
 export interface StudentHabilitationRepositoryPort {
+  listContexts(actorId: string, limit: number, offset: number): Promise<StudentHabilitationContext[]>;
   list(input: StudentHabilitationListInput): Promise<StudentHabilitationListing[]>;
   activate(input: { studentId: string; subjectId: string; academicGroupId: string; activatedBy: string }): Promise<StudentHabilitation>;
   revoke(input: { id: string; revokedBy: string }): Promise<StudentHabilitation>;
